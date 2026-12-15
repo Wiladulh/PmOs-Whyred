@@ -1,9 +1,6 @@
 name: Validate Whyred workflow and scripts
 
 on:
-  push:
-    branches:
-      - feature/whyred-headless-recovery-modem
   pull_request:
     branches:
       - main
