@@ -13,7 +13,7 @@ Connect over SSH:
 ssh giebux@172.16.42.1
 \`\`\`
 
-The SSH server is configured to start at boot. Password login uses the GitHub Actions secret \`WHYRED_PASSWORD\`.
+The SSH server is configured to start at boot. Password login uses the GitHub Actions secret \`WHYRED_BOOTSTRAP_PASSWORD\`.
 
 If the PC does not create a USB network interface, the NCM gadget function or its initramfs setup did not activate. Do not assume SSH-over-USB works until tested on the phone.
 
