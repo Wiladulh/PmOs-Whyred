@@ -41,7 +41,7 @@ jobs:
             coreutils \
             kpartx \
             binfmt-support \
-            qemu-user-static \
+            qemu-user-binfmt \
             openssh-client
 
           git --version
@@ -49,6 +49,7 @@ jobs:
           openssl version
           losetup --version
           command -v kpartx
+          qemu-aarch64 --version
 
           echo "=== DEPENDENCY CHECK: PASS ==="
 
