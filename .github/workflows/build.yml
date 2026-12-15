@@ -2,9 +2,6 @@ name: Build postmarketOS Whyred Headless Server
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/whyred-headless-recovery-modem
   pull_request:
     branches:
       - main
