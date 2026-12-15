@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - feature/whyred-headless-recovery-modem
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: write
