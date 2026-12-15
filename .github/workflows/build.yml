@@ -2,6 +2,9 @@ name: Build postmarketOS Whyred Headless Server
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/whyred-headless-recovery-modem
 
 permissions:
   contents: write
@@ -256,51 +259,6 @@ jobs:
             exit 1
           fi
 
-
-          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          WIFI_DIR="$ROOTFS/etc/NetworkManager/system-connections"
-          WIFI_FILE="$WIFI_DIR/fh_25f618.nmconnection"
-
-          test -d "$ROOTFS"
-
-          sudo mkdir -p "$WIFI_DIR"
-
-          sudo python3 -c '
-          from pathlib import Path
-
-          p = Path("'"$WIFI_FILE"'")
-
-          p.write_text("""[connection]
-          id=fh_25f618
-          type=wifi
-          autoconnect=true
-          autoconnect-priority=100
-
-          [wifi]
-          mode=infrastructure
-          ssid=fh_25f618
-
-          [wifi-security]
-          key-mgmt=wpa-psk
-          psk=11223344
-
-          [ipv4]
-          method=auto
-
-          [ipv6]
-          method=auto
-          """)
-
-          p.chmod(0o600)
-          '
-
-          if sudo test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not created."
-            exit 1
-          fi
-
       - name: Configure USB Networking
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
@@ -450,72 +408,44 @@ jobs:
                 exit 1
               fi
             done
-            if grep -q '^CONFIG_USB_CONFIGFS_NCM=m
-          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          BOOTIMG="$ROOTFS/boot/boot.img"
-          WIFI_FILE="$ROOTFS/etc/NetworkManager/system-connections/fh_25f618.nmconnection"
-          DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
-
-          echo "=== VERIFY ROOTFS ==="
-
-          test -d "$ROOTFS"
-          echo "Rootfs: PASS"
-
-          echo
-          echo "=== VERIFY SSH ==="
-
-          if test -x "$ROOTFS/usr/sbin/sshd"; then
-            echo "sshd binary: PASS"
-          elif test -x "$ROOTFS/usr/bin/ssh"; then
-            echo "ssh client: PASS"
+            if grep -q '^CONFIG_USB_CONFIGFS_NCM=m$' "$KERNEL_CONFIG"; then
+              find "$ROOTFS/lib/modules" -type f -name 'usb_f_ncm.ko*' -print -quit | grep -q .
+            fi
+            echo "Kernel USB NCM support: PASS"
           else
-            echo "ERROR: OpenSSH binaries not found."
-            exit 1
+            echo "WARNING: kernel config not packaged; USB NCM config could not be audited."
           fi
 
           echo
-          echo "=== VERIFY WIFI ==="
-
-          if test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not found."
+          echo "=== VERIFY HARDWARE MONITORING ==="
+          test -x "$ROOTFS/usr/local/bin/whyred-status"
+          if ! find "$ROOTFS/lib/modules" -type f -name 'pmi8998_fg.ko*' -print -quit | grep -q .; then
+            echo "ERROR: Whyred battery fuel-gauge driver not found."
             exit 1
           fi
+          echo "Temperature/battery diagnostic and battery driver: PASS"
 
           echo
-          echo "=== VERIFY USB NETWORK ==="
-
-          if test -f "$DEVICEINFO"; then
-            echo "deviceinfo: PASS"
-          else
-            echo "ERROR: deviceinfo not found."
-            exit 1
-          fi
-
-          grep -q '^deviceinfo_usb_network_function="ncm.usb0"' "$DEVICEINFO"
-          echo "USB NCM configuration: PASS"
-
-          grep -q '^deviceinfo_usb_server_ip="172.16.42.1"' "$DEVICEINFO"
-          echo "USB server IPv4: PASS"
-
-          grep -q '^deviceinfo_usb_client_ip="172.16.42.2"' "$DEVICEINFO"
-          echo "USB client IPv4: PASS"
+          echo "=== VERIFY MODEM USERSPACE ==="
+          for package in modemmanager msm-modem msm-modem-uim-selection rmtfs tqftpserv pd-mapper qrtr; do
+            if ! grep -q "^P:${package}$" "$APK_DB"; then
+              echo "ERROR: modem support package missing: $package"
+              exit 1
+            fi
+          done
+          test -x "$ROOTFS/usr/local/bin/whyred-modem-status"
+          test -x "$ROOTFS/usr/local/bin/whyred-modem-enable"
+          echo "Qualcomm modem userspace stack and diagnostics: PASS"
+          echo "LTE data path: EXPERIMENTAL / NOT VERIFIED"
 
           echo
           echo "=== VERIFY BOOT IMAGE ==="
-
-          if test -f "$BOOTIMG"; then
-            ls -lh "$BOOTIMG"
-            echo "boot.img: PASS"
-          else
-            echo "ERROR: boot.img not found."
-            exit 1
-          fi
+          test -f "$BOOTIMG"
+          ls -lh "$BOOTIMG"
+          echo "boot.img: PASS"
 
           echo
           echo "=== VERIFY HOSTNAME ==="
-
           if test -f "$ROOTFS/etc/hostname"; then
             cat "$ROOTFS/etc/hostname"
           else
@@ -546,6 +476,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v0.1.${{ github.run_number }}
