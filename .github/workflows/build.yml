@@ -2,6 +2,9 @@ name: Build postmarketOS Whyred Headless Server
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -12,10 +15,10 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -38,7 +41,7 @@ jobs:
             coreutils \
             kpartx \
             binfmt-support \
-            qemu-user-static \
+            qemu-user-binfmt \
             openssh-client
 
           git --version
@@ -46,10 +49,12 @@ jobs:
           openssl version
           losetup --version
           command -v kpartx
+          qemu-aarch64 --version
 
           echo "=== DEPENDENCY CHECK: PASS ==="
 
       - name: Install Latest pmbootstrap
+        id: pmbootstrap
         run: |
           git clone --depth=1 \
             https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git \
@@ -64,8 +69,10 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
           pmbootstrap --version
+          echo "sha=$(git -C "$HOME/pmbootstrap" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Clone Official pmaports
+        id: pmaports
         run: |
           git clone --depth=1 \
             https://gitlab.postmarketos.org/postMarketOS/pmaports.git \
@@ -73,6 +80,8 @@ jobs:
 
           echo "=== PMAPORTS ==="
           git -C "$HOME/pmaports" branch --show-current
+
+          echo "sha=$(git -C "$HOME/pmaports" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
           echo "=== WHYRED DEVICE CHECK ==="
 
@@ -87,6 +96,54 @@ jobs:
               -print
             exit 1
           fi
+
+      - name: Prepare pmbootstrap cache directories
+        run: |
+          mkdir -p "$HOME/pmbootstrap-work"/cache_ccache_aarch64
+          mkdir -p "$HOME/pmbootstrap-work"/cache_ccache_x86_64
+          mkdir -p "$HOME/pmbootstrap-work"/cache_distfiles
+          mkdir -p "$HOME/pmbootstrap-work"/cache_apk_aarch64
+          mkdir -p "$HOME/pmbootstrap-work"/cache_apk_x86_64
+          mkdir -p "$HOME/pmbootstrap-work"/cache_git
+          mkdir -p "$HOME/pmbootstrap-work"/cache_http
+
+      - name: Cache pmbootstrap compiler outputs
+        uses: Wiladulh/github-actions-library/actions/universal@v1
+        continue-on-error: true
+        with:
+          name: whyred-pmbootstrap-ccache
+          path: |
+            ~/pmbootstrap-work/cache_ccache_aarch64
+            ~/pmbootstrap-work/cache_ccache_x86_64
+          key: ${{ runner.os }}-${{ runner.arch }}-whyred-ccache-${{ steps.pmbootstrap.outputs.sha }}-${{ steps.pmaports.outputs.sha }}-${{ hashFiles('.github/workflows/build.yml', 'scripts/*.sh') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-whyred-ccache-
+
+      - name: Cache pmbootstrap downloads
+        uses: Wiladulh/github-actions-library/actions/universal@v1
+        continue-on-error: true
+        with:
+          name: whyred-pmbootstrap-downloads
+          path: |
+            ~/pmbootstrap-work/cache_distfiles
+            ~/pmbootstrap-work/cache_apk_aarch64
+            ~/pmbootstrap-work/cache_apk_x86_64
+            ~/pmbootstrap-work/cache_git
+            ~/pmbootstrap-work/cache_http
+          key: ${{ runner.os }}-${{ runner.arch }}-whyred-downloads-${{ steps.pmbootstrap.outputs.sha }}-${{ steps.pmaports.outputs.sha }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-whyred-downloads-
+
+      - name: Restore pmbootstrap cache ownership
+        run: |
+          for path in \
+            "$HOME/pmbootstrap-work/cache_ccache_aarch64" \
+            "$HOME/pmbootstrap-work/cache_ccache_x86_64" \
+            "$HOME/pmbootstrap-work/cache_distfiles"; do
+            if test -d "$path"; then
+              sudo chown -R 12345:12345 "$path"
+            fi
+          done
 
       - name: Initialize pmbootstrap
         run: |
@@ -117,57 +174,84 @@ jobs:
           pmbootstrap config hostname whyred-server
           pmbootstrap config timezone Asia/Jakarta
           pmbootstrap config jobs 4
+          pmbootstrap config ccache_size 2G
 
-          pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,iw,util-linux,usbutils,curl"
+          pmbootstrap config extra_packages "openssh-server,openssh-server-common-openrc,sudo,dbus,dbus-openrc,networkmanager,networkmanager-cli,networkmanager-wifi,networkmanager-wwan,networkmanager-openrc,wpa_supplicant,iw,util-linux,usbutils,curl,msm-firmware-loader,modemmanager,modemmanager-openrc,qrtr,qrtr-openrc,rmtfs,rmtfs-openrc,tqftpserv,tqftpserv-openrc,pd-mapper,pd-mapper-openrc,msm-modem,msm-modem-openrc,msm-modem-uim-selection,msm-modem-uim-selection-openrc"
 
           pmbootstrap config ssh_keys False
 
           echo "=== CONFIGURATION: PASS ==="
 
       - name: Build Rootfs
+        env:
+          WHYRED_BOOTSTRAP_PASSWORD: ${{ secrets.WHYRED_BOOTSTRAP_PASSWORD }}
         run: |
+          if [ -z "$WHYRED_BOOTSTRAP_PASSWORD" ]; then
+            echo "ERROR: add the WHYRED_BOOTSTRAP_PASSWORD repository secret."
+            exit 1
+          fi
+
           pmbootstrap install \
-            --password=1234 \
+            --password="$WHYRED_BOOTSTRAP_PASSWORD" \
             --no-image
 
       - name: Configure Wi-Fi
+        env:
+          WIFI_SSID: ${{ secrets.WIFI_SSID }}
+          WIFI_PASSWORD: ${{ secrets.WIFI_PASSWORD }}
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           WIFI_DIR="$ROOTFS/etc/NetworkManager/system-connections"
-          WIFI_FILE="$WIFI_DIR/fh_25f618.nmconnection"
+          WIFI_FILE="$WIFI_DIR/whyred-home.nmconnection"
 
           test -d "$ROOTFS"
 
-          sudo mkdir -p "$WIFI_DIR"
+          if [ -z "$WIFI_SSID" ] || [ -z "$WIFI_PASSWORD" ]; then
+            echo "::warning::WIFI_SSID/WIFI_PASSWORD secrets are missing. Wi-Fi can be configured later with nmcli over USB SSH."
+            exit 0
+          fi
 
-          sudo python3 -c '
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
           from pathlib import Path
 
-          p = Path("'"$WIFI_FILE"'")
+          ssid = os.environ["WIFI_SSID"]
+          password = os.environ["WIFI_PASSWORD"]
 
-          p.write_text("""[connection]
-          id=fh_25f618
-          type=wifi
-          autoconnect=true
-          autoconnect-priority=100
+          if not ssid or len(ssid.encode("utf-8")) > 32:
+              sys.exit("Invalid Wi-Fi SSID length")
+          if any(ord(ch) < 32 or ord(ch) == 127 for ch in ssid):
+              sys.exit("Wi-Fi SSID contains control characters")
+          if not (8 <= len(password.encode("utf-8")) <= 63 or re.fullmatch(r"[0-9A-Fa-f]{64}", password)):
+              sys.exit("Wi-Fi password must be 8-63 characters or 64 hexadecimal digits")
 
-          [wifi]
-          mode=infrastructure
-          ssid=fh_25f618
+          ssid = ssid.replace("\\", "\\\\")
+          content = (
+              "[connection]\n"
+              "id=whyred-home\n"
+              "type=wifi\n"
+              "autoconnect=true\n"
+              "autoconnect-priority=100\n\n"
+              "[wifi]\n"
+              "mode=infrastructure\n"
+              f"ssid={ssid}\n\n"
+              "[wifi-security]\n"
+              "key-mgmt=wpa-psk\n"
+              f"psk={password}\n\n"
+              "[ipv4]\n"
+              "method=auto\n\n"
+              "[ipv6]\n"
+              "method=auto\n"
+          )
 
-          [wifi-security]
-          key-mgmt=wpa-psk
-          psk=11223344
+          target = Path(os.environ["RUNNER_TEMP"]) / "whyred-home.nmconnection"
+          target.write_text(content, encoding="utf-8")
+          target.chmod(0o600)
+          PY
 
-          [ipv4]
-          method=auto
-
-          [ipv6]
-          method=auto
-          """)
-
-          p.chmod(0o600)
-          '
+          sudo install -D -m 600 "$RUNNER_TEMP/whyred-home.nmconnection" "$WIFI_FILE"
 
           if sudo test -f "$WIFI_FILE"; then
             echo "Wi-Fi profile: PASS"
@@ -211,78 +295,158 @@ jobs:
           echo "USB IPv4 client: 172.16.42.2"
           echo "IPv6: link-local autoconfiguration preserved"
 
+      - name: Configure Services and Install Diagnostics
+        run: |
+          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
+          SSHD_CONFIG="$ROOTFS/etc/ssh/sshd_config"
+
+          test -d "$ROOTFS"
+          sudo mkdir -p "$ROOTFS/etc/runlevels/default"
+
+          for service in dbus networkmanager sshd; do
+            if ! sudo test -x "$ROOTFS/etc/init.d/$service"; then
+              echo "ERROR: required OpenRC service missing: $service"
+              exit 1
+            fi
+            sudo ln -sfn "/etc/init.d/$service" "$ROOTFS/etc/runlevels/default/$service"
+          done
+
+          if ! sudo test -f "$SSHD_CONFIG"; then
+            echo "ERROR: sshd_config not found."
+            exit 1
+          fi
+
+          set_sshd_option() {
+            key="$1"
+            value="$2"
+            if sudo grep -Eq "^[#[:space:]]*${key}[[:space:]]+" "$SSHD_CONFIG"; then
+              sudo sed -i -E "s|^[#[:space:]]*${key}[[:space:]]+.*|${key} ${value}|" "$SSHD_CONFIG"
+            else
+              printf '%s %s\n' "$key" "$value" | sudo tee -a "$SSHD_CONFIG" >/dev/null
+            fi
+          }
+
+          set_sshd_option PasswordAuthentication yes
+          set_sshd_option PermitRootLogin no
+
+          sudo mkdir -p "$ROOTFS/etc/NetworkManager/conf.d"
+          sudo tee "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb.conf" >/dev/null <<'EOF'
+          [keyfile]
+          unmanaged-devices=interface-name:usb0
+          EOF
+
+          sudo install -D -m 0755 scripts/whyred-status.sh "$ROOTFS/usr/local/bin/whyred-status"
+          sudo install -D -m 0755 scripts/whyred-modem-status.sh "$ROOTFS/usr/local/bin/whyred-modem-status"
+          sudo install -D -m 0755 scripts/whyred-modem-enable.sh "$ROOTFS/usr/local/bin/whyred-modem-enable"
+
+          echo "OpenRC services enabled: dbus, networkmanager, sshd"
+          echo "USB interface excluded from NetworkManager management"
+          echo "Whyred diagnostics installed"
+
       - name: Build Final Image
+        env:
+          WHYRED_BOOTSTRAP_PASSWORD: ${{ secrets.WHYRED_BOOTSTRAP_PASSWORD }}
         run: |
           pmbootstrap install \
-            --password=1234
+            --password="$WHYRED_BOOTSTRAP_PASSWORD"
 
       - name: Verify Build
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           BOOTIMG="$ROOTFS/boot/boot.img"
-          WIFI_FILE="$ROOTFS/etc/NetworkManager/system-connections/fh_25f618.nmconnection"
+          WIFI_FILE="$ROOTFS/etc/NetworkManager/system-connections/whyred-home.nmconnection"
           DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          APK_DB="$ROOTFS/lib/apk/db/installed"
 
           echo "=== VERIFY ROOTFS ==="
-
           test -d "$ROOTFS"
           echo "Rootfs: PASS"
 
           echo
-          echo "=== VERIFY SSH ==="
+          echo "=== VERIFY SSH SERVER ==="
+          test -x "$ROOTFS/usr/sbin/sshd"
+          test -x "$ROOTFS/etc/init.d/sshd"
+          test -L "$ROOTFS/etc/runlevels/default/sshd"
+          echo "OpenSSH server binary, OpenRC service and boot enablement: PASS"
 
-          if test -x "$ROOTFS/usr/sbin/sshd"; then
-            echo "sshd binary: PASS"
-          elif test -x "$ROOTFS/usr/bin/ssh"; then
-            echo "ssh client: PASS"
-          else
-            echo "ERROR: OpenSSH binaries not found."
-            exit 1
-          fi
+          echo
+          echo "=== VERIFY NETWORKMANAGER ==="
+          test -x "$ROOTFS/usr/bin/nmcli"
+          test -x "$ROOTFS/etc/init.d/networkmanager"
+          test -L "$ROOTFS/etc/runlevels/default/networkmanager"
+          test -L "$ROOTFS/etc/runlevels/default/dbus"
+          test -f "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb.conf"
+          echo "NetworkManager CLI, service and USB exclusion: PASS"
 
           echo
           echo "=== VERIFY WIFI ==="
-
           if test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
+            echo "Wi-Fi autoconnect profile: PASS"
           else
-            echo "ERROR: Wi-Fi profile not found."
-            exit 1
+            echo "Wi-Fi profile not embedded; configure with nmcli over USB SSH."
           fi
 
           echo
           echo "=== VERIFY USB NETWORK ==="
+          test -f "$DEVICEINFO"
+          grep -q '^deviceinfo_usb_network_function="ncm.usb0"' "$DEVICEINFO"
+          grep -q '^deviceinfo_usb_server_ip="172.16.42.1"' "$DEVICEINFO"
+          grep -q '^deviceinfo_usb_client_ip="172.16.42.2"' "$DEVICEINFO"
+          echo "USB NCM deviceinfo configuration: PASS"
 
-          if test -f "$DEVICEINFO"; then
-            echo "deviceinfo: PASS"
+          KERNEL_CONFIG=""
+          for candidate in "$ROOTFS"/boot/config*; do
+            if test -f "$candidate"; then
+              KERNEL_CONFIG="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$KERNEL_CONFIG" ]; then
+            for symbol in CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_NCM; do
+              if ! grep -Eq "^${symbol}=(y|m)$" "$KERNEL_CONFIG"; then
+                echo "ERROR: kernel lacks $symbol"
+                exit 1
+              fi
+            done
+            if grep -q '^CONFIG_USB_CONFIGFS_NCM=m$' "$KERNEL_CONFIG"; then
+              find "$ROOTFS/lib/modules" -type f -name 'usb_f_ncm.ko*' -print -quit | grep -q .
+            fi
+            echo "Kernel USB NCM support: PASS"
           else
-            echo "ERROR: deviceinfo not found."
-            exit 1
+            echo "WARNING: kernel config not packaged; USB NCM config could not be audited."
           fi
 
-          grep -q '^deviceinfo_usb_network_function="ncm.usb0"' "$DEVICEINFO"
-          echo "USB NCM configuration: PASS"
+          echo
+          echo "=== VERIFY HARDWARE MONITORING ==="
+          test -x "$ROOTFS/usr/local/bin/whyred-status"
+          if ! find "$ROOTFS/lib/modules" -type f -name 'pmi8998_fg.ko*' -print -quit | grep -q .; then
+            echo "ERROR: Whyred battery fuel-gauge driver not found."
+            exit 1
+          fi
+          echo "Temperature/battery diagnostic and battery driver: PASS"
 
-          grep -q '^deviceinfo_usb_server_ip="172.16.42.1"' "$DEVICEINFO"
-          echo "USB server IPv4: PASS"
-
-          grep -q '^deviceinfo_usb_client_ip="172.16.42.2"' "$DEVICEINFO"
-          echo "USB client IPv4: PASS"
+          echo
+          echo "=== VERIFY MODEM USERSPACE ==="
+          for package in modemmanager msm-modem msm-modem-uim-selection rmtfs tqftpserv pd-mapper qrtr; do
+            if ! grep -q "^P:${package}$" "$APK_DB"; then
+              echo "ERROR: modem support package missing: $package"
+              exit 1
+            fi
+          done
+          test -x "$ROOTFS/usr/local/bin/whyred-modem-status"
+          test -x "$ROOTFS/usr/local/bin/whyred-modem-enable"
+          echo "Qualcomm modem userspace stack and diagnostics: PASS"
+          echo "LTE data path: EXPERIMENTAL / NOT VERIFIED"
 
           echo
           echo "=== VERIFY BOOT IMAGE ==="
-
-          if test -f "$BOOTIMG"; then
-            ls -lh "$BOOTIMG"
-            echo "boot.img: PASS"
-          else
-            echo "ERROR: boot.img not found."
-            exit 1
-          fi
+          test -f "$BOOTIMG"
+          ls -lh "$BOOTIMG"
+          echo "boot.img: PASS"
 
           echo
           echo "=== VERIFY HOSTNAME ==="
-
           if test -f "$ROOTFS/etc/hostname"; then
             cat "$ROOTFS/etc/hostname"
           else
@@ -300,18 +464,20 @@ jobs:
           pmbootstrap export "$HOME/work-export"
 
           cp -a "$HOME/work-export/." output/
+          (cd output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
           echo "=== OUTPUT ==="
           ls -lah output/
 
       - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pmos-whyred-headless-server
           path: output/
           if-no-files-found: error
 
       - name: Create GitHub Release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v0.1.${{ github.run_number }}

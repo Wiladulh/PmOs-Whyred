@@ -1,0 +1,25 @@
+name: Validate Whyred workflow and scripts
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Validate build.yml YAML syntax
+        run: |
+          ruby -e 'require "yaml"; YAML.parse_file(".github/workflows/build.yml"); puts "build.yml YAML syntax: PASS"'
+
+      - name: Validate shell scripts
+        run: |
+          for script in scripts/*.sh; do
+            sh -n "$script"
+            echo "PASS: $script"
+          done
