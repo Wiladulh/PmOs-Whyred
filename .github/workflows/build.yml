@@ -94,6 +94,7 @@ jobs:
         run: |
           PMB_WORK="$HOME/pmbootstrap-work"
           PMB_APORTS="$HOME/pmaports"
+          export PMB_WORK PMB_APORTS
 
           mkdir -p "$PMB_WORK"
 
@@ -140,9 +141,12 @@ jobs:
           echo "=== CONFIGURATION: PASS ==="
 
       - name: Build Rootfs
+        env:
+          WHYRED_INITIAL_PASSWORD: ${{ secrets.WHYRED_INITIAL_PASSWORD }}
         run: |
+          test -n "$WHYRED_INITIAL_PASSWORD"
           pmbootstrap install \
-            --password="${{ secrets.WHYRED_INITIAL_PASSWORD }}" \
+            --password="$WHYRED_INITIAL_PASSWORD" \
             --no-image
 
       - name: Print pmbootstrap failure details
@@ -273,9 +277,12 @@ jobs:
           echo "IPv6: link-local autoconfiguration preserved"
 
       - name: Build Final Image
+        env:
+          WHYRED_INITIAL_PASSWORD: ${{ secrets.WHYRED_INITIAL_PASSWORD }}
         run: |
+          test -n "$WHYRED_INITIAL_PASSWORD"
           pmbootstrap install \
-            --password="${{ secrets.WHYRED_INITIAL_PASSWORD }}"
+            --password="$WHYRED_INITIAL_PASSWORD"
 
       - name: Verify Build
         run: |
