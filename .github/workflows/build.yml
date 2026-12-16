@@ -38,7 +38,7 @@ jobs:
             coreutils \
             kpartx \
             binfmt-support \
-            qemu-user-static \
+            qemu-user-binfmt \
             openssh-client
 
           git --version
