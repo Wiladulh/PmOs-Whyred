@@ -118,7 +118,7 @@ jobs:
           pmbootstrap config timezone Asia/Jakarta
           pmbootstrap config jobs 4
 
-          pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,iw,util-linux,usbutils,curl"
+          pmbootstrap config extra_packages "openssh,openssh-server,openssh-server-common-openrc,networkmanager,networkmanager-cli,networkmanager-openrc,wpa_supplicant,iw,util-linux,usbutils,curl"
 
           pmbootstrap config ssh_keys False
 
@@ -175,6 +175,76 @@ jobs:
             echo "ERROR: Wi-Fi profile not created."
             exit 1
           fi
+
+      - name: Enable SSH and NetworkManager Services
+        run: |
+          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
+          RUNLEVEL="$ROOTFS/etc/runlevels/default"
+
+          test -x "$ROOTFS/usr/sbin/sshd"
+          test -f "$ROOTFS/etc/init.d/sshd"
+          test -f "$ROOTFS/etc/init.d/networkmanager"
+          test -x "$ROOTFS/usr/bin/nmcli"
+
+          sudo mkdir -p "$RUNLEVEL"
+          sudo ln -sfn ../../init.d/sshd "$RUNLEVEL/sshd"
+          sudo ln -sfn ../../init.d/networkmanager "$RUNLEVEL/networkmanager"
+
+          test -L "$RUNLEVEL/sshd"
+          test -L "$RUNLEVEL/networkmanager"
+
+          echo "sshd binary/init/runlevel: PASS"
+          echo "nmcli/init/runlevel: PASS"
+
+      - name: Install Hardware Health Utility
+        run: |
+          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
+          TARGET="$ROOTFS/usr/local/sbin/whyred-health"
+
+          sudo mkdir -p "$(dirname "$TARGET")"
+          sudo tee "$TARGET" >/dev/null <<'HEALTH_EOF'
+          #!/bin/sh
+          set -eu
+
+          printf '%s\\n' "=== Whyred hardware health ==="
+
+          found=0
+          for zone in /sys/class/thermal/thermal_zone*; do
+            [ -r "$zone/temp" ] || continue
+            temp=$(cat "$zone/temp")
+            name=$(cat "$zone/type" 2>/dev/null || basename "$zone")
+            case "$temp" in
+              ''|*[!0-9-]*) continue ;;
+            esac
+            awk -v n="$name" -v t="$temp" 'BEGIN {
+              if (t > 1000 || t < -1000) printf "Temperature %-20s %.1f C\\n", n, t/1000;
+              else printf "Temperature %-20s %.1f C\\n", n, t;
+            }'
+            found=1
+          done
+          [ "$found" -eq 1 ] || printf '%s\\n' "Temperature: no readable thermal zones"
+
+          for supply in /sys/class/power_supply/*; do
+            [ -d "$supply" ] || continue
+            name=$(basename "$supply")
+            printf '%s\\n' "--- Power supply: $name ---"
+            for key in type status capacity voltage_now current_now charge_now charge_full; do
+              file="$supply/$key"
+              if [ -r "$file" ]; then
+                value=$(cat "$file")
+                case "$key" in
+                  voltage_now) awk -v v="$value" 'BEGIN {printf "voltage: %.3f V\\n", v/1000000}' ;;
+                  current_now) awk -v v="$value" 'BEGIN {printf "current: %.3f A\\n", v/1000000}' ;;
+                  *) printf '%s: %s\\n' "$key" "$value" ;;
+                esac
+              fi
+            done
+          done
+          HEALTH_EOF
+
+          sudo chmod 0755 "$TARGET"
+          test -x "$TARGET"
+          echo "whyred-health utility: PASS"
 
       - name: Configure USB Networking
         run: |
