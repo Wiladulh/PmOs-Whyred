@@ -115,10 +115,74 @@ jobs:
           log_user 1
           spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
           expect {
-            -re {(?i).*channel.*[:?] *$} { send -- "v26.06\r"; exp_continue }
-            -re {(?i).*(user interface|\bui\b).*[:?] *$} { send -- "console\r"; exp_continue }
-            -re {(?i).*service manager.*[:?] *$} { send -- "openrc\r"; exp_continue }
-            -re {[^\r\n]*[:?] *$} { send -- "\r"; exp_continue }
+            -re {(?i).*channel.*[:?] *$} {
+              send -- "v26.06\r"
+              exp_continue
+            }
+            -re {Vendor \[[^]]+\]: *$} {
+              send -- "xiaomi\r"
+              exp_continue
+            }
+            -re {Device codename \[[^]]+\]: *$} {
+              send -- "whyred\r"
+              exp_continue
+            }
+            -re {Kernel \[[^]]+\]: *$} {
+              send -- "stable\r"
+              exp_continue
+            }
+            -re {Username \[[^]]+\]: *$} {
+              send -- "giebux\r"
+              exp_continue
+            }
+            -re {Provider \[[^]]+\]: *$} {
+              send -- "default\r"
+              exp_continue
+            }
+            -re {User interface \[[^]]+\]: *$} {
+              send -- "console\r"
+              exp_continue
+            }
+            -re {Which service manager.*\[[^]]+\]: *$} {
+              send -- "openrc\r"
+              exp_continue
+            }
+            -re {Change them\? \(y/n\) \[[yn]\]: *$} {
+              send -- "n\r"
+              exp_continue
+            }
+            -re {Extra packages \[[^]]+\]: *$} {
+              send -- "none\r"
+              exp_continue
+            }
+            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]: *$} {
+              send -- "y\r"
+              exp_continue
+            }
+            -re {Locale \[[^]]+\]: *$} {
+              send -- "en_US\r"
+              exp_continue
+            }
+            -re {Device hostname.*\[[^]]+\]: *$} {
+              send -- "whyred-server\r"
+              exp_continue
+            }
+            -re {Build outdated packages.*\[[yn]\]: *$} {
+              send -- "y\r"
+              exp_continue
+            }
+            -re {Zap existing chroots.*\[[yn]\]: *$} {
+              send -- "y\r"
+              exp_continue
+            }
+            -re {[^\r\n]*\[[^]]+\]: *$} {
+              puts stderr "ERROR: Unrecognized pmbootstrap prompt: $expect_out(0,string)"
+              exit 2
+            }
+            timeout {
+              puts stderr "ERROR: Timed out waiting for a recognized pmbootstrap prompt."
+              exit 124
+            }
             eof
           }
           catch wait result
@@ -127,7 +191,10 @@ jobs:
           EXPECT_EOF
 
           test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
-          echo "=== PMBOOTSTRAP INIT: v26.06 PASS ==="
+          test "$(pmbootstrap config device)" = "xiaomi-whyred"
+          test "$(pmbootstrap config ui)" = "console"
+          test "$(pmbootstrap config service_manager)" = "openrc"
+          echo "=== PMBOOTSTRAP INIT: WHYRED / v26.06 / OPENRC PASS ==="
 
       - name: Configure pmbootstrap
         run: |
@@ -136,7 +203,6 @@ jobs:
 
           pmbootstrap config work "$PMB_WORK"
           pmbootstrap config aports "$PMB_APORTS"
-          pmbootstrap config device xiaomi-whyred
           pmbootstrap config ui console
           test "$(pmbootstrap config service_manager)" = "openrc"
           pmbootstrap config user giebux
