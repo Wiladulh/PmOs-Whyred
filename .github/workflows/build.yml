@@ -113,6 +113,8 @@ jobs:
           pmbootstrap config aports "$PMB_APORTS"
           pmbootstrap config device xiaomi-whyred
           pmbootstrap config ui console
+          pmbootstrap config service_manager openrc
+          test "$(pmbootstrap config service_manager)" = "openrc"
           pmbootstrap config user giebux
           pmbootstrap config hostname whyred-server
           pmbootstrap config timezone Asia/Jakarta
@@ -129,6 +131,19 @@ jobs:
           pmbootstrap install \
             --password=1234 \
             --no-image
+
+      - name: Print pmbootstrap failure details
+        if: failure()
+        run: |
+          LOG="$HOME/pmbootstrap-work/log.txt"
+          if test -f "$LOG"; then
+            echo "=== PMBOOTSTRAP LOG: mkinitfs and preceding context ==="
+            grep -n -i -B 100 -A 50 -E 'mkinitfs|error|failed|traceback' "$LOG" | tail -n 260 || true
+            echo "=== PMBOOTSTRAP LOG: final lines ==="
+            tail -n 160 "$LOG"
+          else
+            echo "pmbootstrap log not found: $LOG"
+          fi
 
       - name: Configure Wi-Fi
         run: |
