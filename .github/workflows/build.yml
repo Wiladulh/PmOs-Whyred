@@ -113,7 +113,10 @@ jobs:
           # otherwise accept pmbootstrap defaults (including qemu-amd64).
           pmbootstrap -y --work "$PMB_WORK" --aports "$PMB_APORTS" init
 
-          pmbootstrap config channel v26.06
+          # init may accept the channel default under -y; restore and verify
+          # the already-cloned release branch before any package operation.
+          git -C "$PMB_APORTS" checkout --force v26.06
+
           pmbootstrap config device xiaomi-whyred
           pmbootstrap config kernel stable
           pmbootstrap config ui console
@@ -123,7 +126,6 @@ jobs:
           pmbootstrap config timezone Asia/Jakarta
 
           test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
-          test "$(pmbootstrap config channel)" = "v26.06"
           test "$(pmbootstrap config device)" = "xiaomi-whyred"
           test "$(pmbootstrap config kernel)" = "stable"
           test "$(pmbootstrap config ui)" = "console"
