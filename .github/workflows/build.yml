@@ -108,22 +108,89 @@ jobs:
 
           mkdir -p "$PMB_WORK"
 
-          # Non-interactive init avoids brittle matching of colored prompts.
-          # Set every build-critical value explicitly afterwards; -y alone would
-          # otherwise accept pmbootstrap defaults (including qemu-amd64).
-          pmbootstrap -y --work "$PMB_WORK" --aports "$PMB_APORTS" init
-
-          # init may accept the channel default under -y; restore and verify
-          # the already-cloned release branch before any package operation.
-          git -C "$PMB_APORTS" checkout --force v26.06
-
-          pmbootstrap config device xiaomi-whyred
-          pmbootstrap config kernel stable
-          pmbootstrap config ui console
-          pmbootstrap config service_manager openrc
-          pmbootstrap config user giebux
-          pmbootstrap config hostname whyred-server
-          pmbootstrap config timezone Asia/Jakarta
+          expect <<'EXPECT_EOF'
+          set timeout 900
+          log_user 1
+          spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
+          expect {
+            -re {(?i).*work path.*: *$} {
+              send -- "$env(PMB_WORK)\\r"
+              exp_continue
+            }
+            -re {(?i).*channel.*[:?] *$} {
+              send -- "v26.06\\r"
+              exp_continue
+            }
+            -re {Vendor \\[[^]]+\\]: *$} {
+              send -- "xiaomi\\r"
+              exp_continue
+            }
+            -re {Device codename \\[[^]]+\\]: *$} {
+              send -- "whyred\\r"
+              exp_continue
+            }
+            -re {Kernel \\[[^]]+\\]: *$} {
+              send -- "stable\\r"
+              exp_continue
+            }
+            -re {Username \\[[^]]+\\]: *$} {
+              send -- "giebux\\r"
+              exp_continue
+            }
+            -re {Provider \\[[^]]+\\]: *$} {
+              send -- "default\\r"
+              exp_continue
+            }
+            -re {User interface \\[[^]]+\\]: *$} {
+              send -- "console\\r"
+              exp_continue
+            }
+            -re {Which service manager.*\\[[^]]+\\]: *$} {
+              send -- "openrc\\r"
+              exp_continue
+            }
+            -re {Change them\\? \\(y/n\\) \\[[yn]\\]: *$} {
+              send -- "n\\r"
+              exp_continue
+            }
+            -re {Extra packages \\[[^]]+\\]: *$} {
+              send -- "none\\r"
+              exp_continue
+            }
+            -re {Use this timezone instead of GMT\\? \\(y/n\\) \\[[yn]\\]: *$} {
+              send -- "y\\r"
+              exp_continue
+            }
+            -re {Locale \\[[^]]+\\]: *$} {
+              send -- "en_US\\r"
+              exp_continue
+            }
+            -re {Device hostname.*\\[[^]]+\\]: *$} {
+              send -- "whyred-server\\r"
+              exp_continue
+            }
+            -re {Build outdated packages.*\\[[yn]\\]: *$} {
+              send -- "y\\r"
+              exp_continue
+            }
+            -re {Zap existing chroots.*\\[[yn]\\]: *$} {
+              send -- "y\\r"
+              exp_continue
+            }
+            -re {[^\\r\\n]*\\[[^]]+\\]: *$} {
+              puts stderr "ERROR: Unrecognized pmbootstrap prompt: $expect_out(0,string)"
+              exit 2
+            }
+            timeout {
+              puts stderr "ERROR: Timed out waiting for a recognized pmbootstrap prompt."
+              exit 124
+            }
+            eof
+          }
+          catch wait result
+          set status [lindex $result 3]
+          if {$status != 0} { exit $status }
+          EXPECT_EOF
 
           test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
           test "$(pmbootstrap config device)" = "xiaomi-whyred"
