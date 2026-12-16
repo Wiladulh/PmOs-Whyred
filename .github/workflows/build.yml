@@ -288,7 +288,6 @@ jobs:
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           BOOTIMG="$ROOTFS/boot/boot.img"
-          WIFI_FILE="$ROOTFS/etc/NetworkManager/system-connections/fh_25f618.nmconnection"
           DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
 
           echo "=== VERIFY ROOTFS ==="
@@ -304,6 +303,8 @@ jobs:
           test -L "$ROOTFS/etc/runlevels/default/sshd"
           test -L "$ROOTFS/etc/runlevels/default/networkmanager"
           test -L "$ROOTFS/etc/runlevels/default/bluetooth"
+          test -x "$ROOTFS/usr/bin/bluetoothctl"
+          test -x "$ROOTFS/usr/bin/btattach"
           echo "SSH, NetworkManager and Bluetooth default runlevel: PASS"
 
           test -x "$ROOTFS/usr/bin/mount" || test -x "$ROOTFS/bin/mount"
@@ -313,14 +314,10 @@ jobs:
           echo "MicroSD mount and FAT/exFAT tools: PASS"
 
           echo
-          echo "=== VERIFY WIFI ==="
-
-          if test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not found."
-            exit 1
-          fi
+          echo "=== VERIFY NETWORKMANAGER CLI ==="
+          test -x "$ROOTFS/usr/bin/nmcli"
+          test -f "$ROOTFS/etc/init.d/networkmanager"
+          echo "NetworkManager CLI and service: PASS"
 
           echo
           echo "=== VERIFY USB NETWORK ==="
