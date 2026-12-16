@@ -113,71 +113,71 @@ jobs:
           log_user 1
           spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
           expect {
-            -re {(?i).*work path.*: *$} {
+            -re {(?i)work path} {
               send -- "$env(PMB_WORK)\r"
               exp_continue
             }
-            -re {(?i).*channel.*[:?] *$} {
+            -re {(?i)channel[^\r\n]*[:?]} {
               send -- "v26.06\r"
               exp_continue
             }
-            -re {Vendor \[[^]]+\]: *$} {
+            -re {Vendor \[[^]]+\]:} {
               send -- "xiaomi\r"
               exp_continue
             }
-            -re {Device codename \[[^]]+\]: *$} {
+            -re {Device codename \[[^]]+\]:} {
               send -- "whyred\r"
               exp_continue
             }
-            -re {Kernel \[[^]]+\]: *$} {
+            -re {Kernel \[[^]]+\]:} {
               send -- "stable\r"
               exp_continue
             }
-            -re {Username \[[^]]+\]: *$} {
+            -re {Username \[[^]]+\]:} {
               send -- "giebux\r"
               exp_continue
             }
-            -re {Provider \[[^]]+\]: *$} {
+            -re {Provider \[[^]]+\]:} {
               send -- "default\r"
               exp_continue
             }
-            -re {User interface \[[^]]+\]: *$} {
+            -re {User interface \[[^]]+\]:} {
               send -- "console\r"
               exp_continue
             }
-            -re {Which service manager.*\[[^]]+\]: *$} {
+            -re {Which service manager[^\r\n]*\[[^]]+\]:} {
               send -- "openrc\r"
               exp_continue
             }
-            -re {Change them\? \(y/n\) \[[yn]\]: *$} {
+            -re {Change them\? \(y/n\) \[[yn]\]:} {
               send -- "n\r"
               exp_continue
             }
-            -re {Extra packages \[[^]]+\]: *$} {
+            -re {Extra packages \[[^]]+\]:} {
               send -- "none\r"
               exp_continue
             }
-            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]: *$} {
+            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]:} {
               send -- "y\r"
               exp_continue
             }
-            -re {Locale \[[^]]+\]: *$} {
+            -re {Locale \[[^]]+\]:} {
               send -- "en_US\r"
               exp_continue
             }
-            -re {Device hostname.*\[[^]]+\]: *$} {
+            -re {Device hostname[^\r\n]*\[[^]]+\]:} {
               send -- "whyred-server\r"
               exp_continue
             }
-            -re {Build outdated packages.*\[[yn]\]: *$} {
+            -re {Build outdated packages[^\r\n]*\[[yn]\]:} {
               send -- "y\r"
               exp_continue
             }
-            -re {Zap existing chroots.*\[[yn]\]: *$} {
+            -re {Zap existing chroots[^\r\n]*\[[yn]\]:} {
               send -- "y\r"
               exp_continue
             }
-            -re {[^\r\n]*\[[^]]+\]: *$} {
+            -re {\[[^]]+\]:} {
               puts stderr "ERROR: Unrecognized pmbootstrap prompt: $expect_out(0,string)"
               exit 2
             }
