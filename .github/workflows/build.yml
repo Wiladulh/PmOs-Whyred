@@ -52,7 +52,7 @@ jobs:
       - name: Install Latest pmbootstrap
         run: |
           git clone --depth=1 \
-            https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git \
+            https://gitlab.nura.eco/nura/pmbootstrap.git \
             "$HOME/pmbootstrap"
 
           mkdir -p "$HOME/.local/bin"
@@ -68,7 +68,7 @@ jobs:
       - name: Clone Official pmaports
         run: |
           git clone --depth=1 \
-            https://gitlab.postmarketos.org/postMarketOS/pmaports.git \
+            https://gitlab.nura.eco/nura/pmaports.git \
             "$HOME/pmaports"
 
           echo "=== PMAPORTS ==="
