@@ -114,70 +114,70 @@ jobs:
           spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
           expect {
             -re {(?i).*work path.*: *$} {
-              send -- "$env(PMB_WORK)\\r"
+              send -- "$env(PMB_WORK)\r"
               exp_continue
             }
             -re {(?i).*channel.*[:?] *$} {
-              send -- "v26.06\\r"
+              send -- "v26.06\r"
               exp_continue
             }
-            -re {Vendor \\[[^]]+\\]: *$} {
-              send -- "xiaomi\\r"
+            -re {Vendor \[[^]]+\]: *$} {
+              send -- "xiaomi\r"
               exp_continue
             }
-            -re {Device codename \\[[^]]+\\]: *$} {
-              send -- "whyred\\r"
+            -re {Device codename \[[^]]+\]: *$} {
+              send -- "whyred\r"
               exp_continue
             }
-            -re {Kernel \\[[^]]+\\]: *$} {
-              send -- "stable\\r"
+            -re {Kernel \[[^]]+\]: *$} {
+              send -- "stable\r"
               exp_continue
             }
-            -re {Username \\[[^]]+\\]: *$} {
-              send -- "giebux\\r"
+            -re {Username \[[^]]+\]: *$} {
+              send -- "giebux\r"
               exp_continue
             }
-            -re {Provider \\[[^]]+\\]: *$} {
-              send -- "default\\r"
+            -re {Provider \[[^]]+\]: *$} {
+              send -- "default\r"
               exp_continue
             }
-            -re {User interface \\[[^]]+\\]: *$} {
-              send -- "console\\r"
+            -re {User interface \[[^]]+\]: *$} {
+              send -- "console\r"
               exp_continue
             }
-            -re {Which service manager.*\\[[^]]+\\]: *$} {
-              send -- "openrc\\r"
+            -re {Which service manager.*\[[^]]+\]: *$} {
+              send -- "openrc\r"
               exp_continue
             }
-            -re {Change them\\? \\(y/n\\) \\[[yn]\\]: *$} {
-              send -- "n\\r"
+            -re {Change them\? \(y/n\) \[[yn]\]: *$} {
+              send -- "n\r"
               exp_continue
             }
-            -re {Extra packages \\[[^]]+\\]: *$} {
-              send -- "none\\r"
+            -re {Extra packages \[[^]]+\]: *$} {
+              send -- "none\r"
               exp_continue
             }
-            -re {Use this timezone instead of GMT\\? \\(y/n\\) \\[[yn]\\]: *$} {
-              send -- "y\\r"
+            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]: *$} {
+              send -- "y\r"
               exp_continue
             }
-            -re {Locale \\[[^]]+\\]: *$} {
-              send -- "en_US\\r"
+            -re {Locale \[[^]]+\]: *$} {
+              send -- "en_US\r"
               exp_continue
             }
-            -re {Device hostname.*\\[[^]]+\\]: *$} {
-              send -- "whyred-server\\r"
+            -re {Device hostname.*\[[^]]+\]: *$} {
+              send -- "whyred-server\r"
               exp_continue
             }
-            -re {Build outdated packages.*\\[[yn]\\]: *$} {
-              send -- "y\\r"
+            -re {Build outdated packages.*\[[yn]\]: *$} {
+              send -- "y\r"
               exp_continue
             }
-            -re {Zap existing chroots.*\\[[yn]\\]: *$} {
-              send -- "y\\r"
+            -re {Zap existing chroots.*\[[yn]\]: *$} {
+              send -- "y\r"
               exp_continue
             }
-            -re {[^\\r\\n]*\\[[^]]+\\]: *$} {
+            -re {[^\r\n]*\[[^]]+\]: *$} {
               puts stderr "ERROR: Unrecognized pmbootstrap prompt: $expect_out(0,string)"
               exit 2
             }
