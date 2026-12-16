@@ -206,7 +206,7 @@ jobs:
           #!/bin/sh
           set -eu
 
-          printf '%s\\n' "=== Whyred hardware health ==="
+          printf '%s\n' "=== Whyred hardware health ==="
 
           found=0
           for zone in /sys/class/thermal/thermal_zone*; do
@@ -217,25 +217,25 @@ jobs:
               ''|*[!0-9-]*) continue ;;
             esac
             awk -v n="$name" -v t="$temp" 'BEGIN {
-              if (t > 1000 || t < -1000) printf "Temperature %-20s %.1f C\\n", n, t/1000;
-              else printf "Temperature %-20s %.1f C\\n", n, t;
+              if (t > 1000 || t < -1000) printf "Temperature %-20s %.1f C\n", n, t/1000;
+              else printf "Temperature %-20s %.1f C\n", n, t;
             }'
             found=1
           done
-          [ "$found" -eq 1 ] || printf '%s\\n' "Temperature: no readable thermal zones"
+          [ "$found" -eq 1 ] || printf '%s\n' "Temperature: no readable thermal zones"
 
           for supply in /sys/class/power_supply/*; do
             [ -d "$supply" ] || continue
             name=$(basename "$supply")
-            printf '%s\\n' "--- Power supply: $name ---"
+            printf '%s\n' "--- Power supply: $name ---"
             for key in type status capacity voltage_now current_now charge_now charge_full; do
               file="$supply/$key"
               if [ -r "$file" ]; then
                 value=$(cat "$file")
                 case "$key" in
-                  voltage_now) awk -v v="$value" 'BEGIN {printf "voltage: %.3f V\\n", v/1000000}' ;;
-                  current_now) awk -v v="$value" 'BEGIN {printf "current: %.3f A\\n", v/1000000}' ;;
-                  *) printf '%s: %s\\n' "$key" "$value" ;;
+                  voltage_now) awk -v v="$value" 'BEGIN {printf "voltage: %.3f V\n", v/1000000}' ;;
+                  current_now) awk -v v="$value" 'BEGIN {printf "current: %.3f A\n", v/1000000}' ;;
+                  *) printf '%s: %s\n' "$key" "$value" ;;
                 esac
               fi
             done
@@ -301,14 +301,10 @@ jobs:
           echo
           echo "=== VERIFY SSH ==="
 
-          if test -x "$ROOTFS/usr/sbin/sshd"; then
-            echo "sshd binary: PASS"
-          elif test -x "$ROOTFS/usr/bin/ssh"; then
-            echo "ssh client: PASS"
-          else
-            echo "ERROR: OpenSSH binaries not found."
-            exit 1
-          fi
+          test -x "$ROOTFS/usr/sbin/sshd"
+          test -f "$ROOTFS/etc/init.d/sshd"
+          test -L "$ROOTFS/etc/runlevels/default/sshd"
+          echo "sshd binary/init/default runlevel: PASS"
 
           echo
           echo "=== VERIFY WIFI ==="
