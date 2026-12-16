@@ -39,7 +39,8 @@ jobs:
             kpartx \
             binfmt-support \
             qemu-user-binfmt \
-            openssh-client
+            openssh-client \
+            expect
 
           git --version
           python3 --version
@@ -67,12 +68,13 @@ jobs:
 
       - name: Clone Official pmaports
         run: |
-          git clone --depth=1 \
+          git clone --depth=1 --branch v26.06 \
             https://gitlab.nura.eco/nura/pmaports.git \
             "$HOME/pmaports"
 
           echo "=== PMAPORTS ==="
-          git -C "$HOME/pmaports" branch --show-current
+          test "$(git -C "$HOME/pmaports" branch --show-current)" = "v26.06"
+          git -C "$HOME/pmaports" log -1 --format="%H %cs %s"
 
           echo "=== WHYRED DEVICE CHECK ==="
 
@@ -97,12 +99,24 @@ jobs:
 
           cd "$HOME"
 
-          yes "" | pmbootstrap \
-            --work "$PMB_WORK" \
-            --aports "$PMB_APORTS" \
-            init
+          expect <<'EXPECT_EOF'
+          set timeout 3600
+          log_user 1
+          spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
+          expect {
+            -re {(?i).*channel.*[:?] *$} { send -- "v26.06\r"; exp_continue }
+            -re {(?i).*(user interface|\bui\b).*[:?] *$} { send -- "console\r"; exp_continue }
+            -re {(?i).*service manager.*[:?] *$} { send -- "openrc\r"; exp_continue }
+            -re {[^\r\n]*[:?] *$} { send -- "\r"; exp_continue }
+            eof
+          }
+          catch wait result
+          set status [lindex $result 3]
+          if {$status != 0} { exit $status }
+          EXPECT_EOF
 
-          echo "=== PMBOOTSTRAP INIT: PASS ==="
+          test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
+          echo "=== PMBOOTSTRAP INIT: v26.06 PASS ==="
 
       - name: Configure pmbootstrap
         run: |
@@ -113,14 +127,13 @@ jobs:
           pmbootstrap config aports "$PMB_APORTS"
           pmbootstrap config device xiaomi-whyred
           pmbootstrap config ui console
-          pmbootstrap config service_manager openrc
           test "$(pmbootstrap config service_manager)" = "openrc"
           pmbootstrap config user giebux
           pmbootstrap config hostname whyred-server
           pmbootstrap config timezone Asia/Jakarta
           pmbootstrap config jobs 4
 
-          pmbootstrap config extra_packages "openssh,openssh-server,openssh-server-common-openrc,networkmanager,networkmanager-cli,networkmanager-openrc,wpa_supplicant,iw,util-linux,usbutils,curl"
+          pmbootstrap config extra_packages "openssh,openssh-server,openssh-server-common-openrc,networkmanager,networkmanager-cli,networkmanager-openrc,wpa_supplicant,iw,bluez,bluez-openrc,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl"
 
           pmbootstrap config ssh_keys False
 
@@ -129,7 +142,7 @@ jobs:
       - name: Build Rootfs
         run: |
           pmbootstrap install \
-            --password=1234 \
+            --password="${{ secrets.WHYRED_INITIAL_PASSWORD }}" \
             --no-image
 
       - name: Print pmbootstrap failure details
@@ -145,53 +158,7 @@ jobs:
             echo "pmbootstrap log not found: $LOG"
           fi
 
-      - name: Configure Wi-Fi
-        run: |
-          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          WIFI_DIR="$ROOTFS/etc/NetworkManager/system-connections"
-          WIFI_FILE="$WIFI_DIR/fh_25f618.nmconnection"
-
-          test -d "$ROOTFS"
-
-          sudo mkdir -p "$WIFI_DIR"
-
-          sudo python3 -c '
-          from pathlib import Path
-
-          p = Path("'"$WIFI_FILE"'")
-
-          p.write_text("""[connection]
-          id=fh_25f618
-          type=wifi
-          autoconnect=true
-          autoconnect-priority=100
-
-          [wifi]
-          mode=infrastructure
-          ssid=fh_25f618
-
-          [wifi-security]
-          key-mgmt=wpa-psk
-          psk=11223344
-
-          [ipv4]
-          method=auto
-
-          [ipv6]
-          method=auto
-          """)
-
-          p.chmod(0o600)
-          '
-
-          if sudo test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not created."
-            exit 1
-          fi
-
-      - name: Enable SSH and NetworkManager Services
+      - name: Enable SSH, NetworkManager and Bluetooth Services
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           RUNLEVEL="$ROOTFS/etc/runlevels/default"
@@ -200,16 +167,21 @@ jobs:
           test -f "$ROOTFS/etc/init.d/sshd"
           test -f "$ROOTFS/etc/init.d/networkmanager"
           test -x "$ROOTFS/usr/bin/nmcli"
+          test -f "$ROOTFS/etc/init.d/bluetooth"
+          test -x "$ROOTFS/usr/libexec/bluetooth/bluetoothd" || test -x "$ROOTFS/usr/lib/bluetooth/bluetoothd"
 
           sudo mkdir -p "$RUNLEVEL"
           sudo ln -sfn ../../init.d/sshd "$RUNLEVEL/sshd"
           sudo ln -sfn ../../init.d/networkmanager "$RUNLEVEL/networkmanager"
+          sudo ln -sfn ../../init.d/bluetooth "$RUNLEVEL/bluetooth"
 
           test -L "$RUNLEVEL/sshd"
           test -L "$RUNLEVEL/networkmanager"
+          test -L "$RUNLEVEL/bluetooth"
 
           echo "sshd binary/init/runlevel: PASS"
           echo "nmcli/init/runlevel: PASS"
+          echo "Bluetooth daemon/init/runlevel: PASS"
 
       - name: Install Hardware Health Utility
         run: |
@@ -261,6 +233,10 @@ jobs:
           test -x "$TARGET"
           echo "whyred-health utility: PASS"
 
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin"
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+          echo "WCN3990 Bluetooth/Wi-Fi firmware: PASS"
+
       - name: Configure USB Networking
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
@@ -299,7 +275,7 @@ jobs:
       - name: Build Final Image
         run: |
           pmbootstrap install \
-            --password=1234
+            --password="${{ secrets.WHYRED_INITIAL_PASSWORD }}"
 
       - name: Verify Build
         run: |
@@ -319,7 +295,15 @@ jobs:
           test -x "$ROOTFS/usr/sbin/sshd"
           test -f "$ROOTFS/etc/init.d/sshd"
           test -L "$ROOTFS/etc/runlevels/default/sshd"
-          echo "sshd binary/init/default runlevel: PASS"
+          test -L "$ROOTFS/etc/runlevels/default/networkmanager"
+          test -L "$ROOTFS/etc/runlevels/default/bluetooth"
+          echo "SSH, NetworkManager and Bluetooth default runlevel: PASS"
+
+          test -x "$ROOTFS/usr/bin/mount" || test -x "$ROOTFS/bin/mount"
+          test -x "$ROOTFS/usr/sbin/fsck.fat" || test -x "$ROOTFS/sbin/fsck.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.fat" || test -x "$ROOTFS/sbin/mkfs.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.exfat" || test -x "$ROOTFS/sbin/mkfs.exfat"
+          echo "MicroSD mount and FAT/exFAT tools: PASS"
 
           echo
           echo "=== VERIFY WIFI ==="
