@@ -72,6 +72,16 @@ jobs:
             https://gitlab.nura.eco/nura/pmaports.git \
             "$HOME/pmaports"
 
+          # pmbootstrap expects channels.cfg from origin/main by default.
+          # Release-branch shallow clones do not contain that ref, so provide
+          # the official channels.cfg through pmbootstrap's documented override.
+          git -C "$HOME/pmaports" fetch --depth=1 origin \
+            main:refs/remotes/origin/main
+          git -C "$HOME/pmaports" show origin/main:channels.cfg \
+            > "$HOME/channels.cfg"
+          test -s "$HOME/channels.cfg"
+          echo "PMB_CHANNELS_CFG=$HOME/channels.cfg" >> "$GITHUB_ENV"
+
           echo "=== PMAPORTS ==="
           test "$(git -C "$HOME/pmaports" branch --show-current)" = "v26.06"
           git -C "$HOME/pmaports" log -1 --format="%H %cs %s"
