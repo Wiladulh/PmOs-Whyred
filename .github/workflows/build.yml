@@ -126,7 +126,7 @@ jobs:
 
           # No modem stack is included. Wi-Fi is managed by NetworkManager;
           # USB NCM remains a dedicated recovery interface.
-          pmbootstrap config extra_packages "openssh-server-pam,openssh-server-pam-systemd,networkmanager,networkmanager-cli,networkmanager-wifi,wpa_supplicant,bluez,systemd-services,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl,iw"
+          pmbootstrap config extra_packages "openssh-server-pam,openssh-server-pam-systemd,networkmanager,networkmanager-systemd,networkmanager-cli,networkmanager-wifi,wpa_supplicant,bluez,systemd-services,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl,iw"
 
           pmbootstrap config ssh_keys False
           echo "Package configuration: PASS"
