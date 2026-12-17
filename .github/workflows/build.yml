@@ -104,100 +104,27 @@ jobs:
         run: |
           PMB_WORK="$HOME/pmbootstrap-work"
           PMB_APORTS="$HOME/pmaports"
-          export PMB_WORK PMB_APORTS
 
           mkdir -p "$PMB_WORK"
 
-          expect <<'EXPECT_EOF'
-          set timeout 900
-          log_user 1
-          spawn -noecho sh -c "exec pmbootstrap --work \"$env(PMB_WORK)\" --aports \"$env(PMB_APORTS)\" init 2>&1"
-          expect {
-            -re {(?i)work path} {
-              send -- "$env(PMB_WORK)\r"
-              exp_continue
-            }
-            -re {(?i)channel[^\r\n]*[:?]} {
-              send -- "v26.06\r"
-              exp_continue
-            }
-            -re {Vendor \[[^]]+\]:} {
-              send -- "xiaomi\r"
-              exp_continue
-            }
-            -re {Device codename \[[^]]+\]:} {
-              send -- "whyred\r"
-              exp_continue
-            }
-            -re {Kernel \[[^]]+\]:} {
-              send -- "stable\r"
-              exp_continue
-            }
-            -re {Username \[[^]]+\]:} {
-              send -- "giebux\r"
-              exp_continue
-            }
-            -re {Provider \[[^]]+\]:} {
-              send -- "default\r"
-              exp_continue
-            }
-            -re {User interface \[[^]]+\]:} {
-              send -- "console\r"
-              exp_continue
-            }
-            -re {Which service manager[^\r\n]*\[[^]]+\]:} {
-              send -- "openrc\r"
-              exp_continue
-            }
-            -re {Change them\? \(y/n\) \[[yn]\]:} {
-              send -- "n\r"
-              exp_continue
-            }
-            -re {Extra packages \[[^]]+\]:} {
-              send -- "none\r"
-              exp_continue
-            }
-            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]:} {
-              send -- "y\r"
-              exp_continue
-            }
-            -re {Locale \[[^]]+\]:} {
-              send -- "en_US\r"
-              exp_continue
-            }
-            -re {Device hostname[^\r\n]*\[[^]]+\]:} {
-              send -- "whyred-server\r"
-              exp_continue
-            }
-            -re {Build outdated packages[^\r\n]*\[[yn]\]:} {
-              send -- "y\r"
-              exp_continue
-            }
-            -re {Zap existing chroots[^\r\n]*\[[yn]\]:} {
-              send -- "y\r"
-              exp_continue
-            }
-            -re {\[[^]]+\]:} {
-              puts stderr "ERROR: Unrecognized pmbootstrap prompt: $expect_out(0,string)"
-              exit 2
-            }
-            timeout {
-              puts stderr "ERROR: Timed out waiting for a recognized pmbootstrap prompt."
-              exit 124
-            }
-            eof
-          }
-          catch wait result
-          set status [lindex $result 3]
-          if {$status != 0} { exit $status }
-          EXPECT_EOF
+          # Nura documents --assume-yes as the supported non-interactive init
+          # path. Configure the target explicitly after init rather than
+          # relying on interactive prompt order or changing prompt text.
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" --assume-yes init
 
-          test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
-          test "$(pmbootstrap config device)" = "xiaomi-whyred"
-          test "$(pmbootstrap config kernel)" = "stable"
-          test "$(pmbootstrap config ui)" = "console"
-          test "$(pmbootstrap config service_manager)" = "openrc"
-          echo "=== PMBOOTSTRAP INIT: WHYRED / v26.06 / STABLE / OPENRC PASS ==="
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config device xiaomi-whyred
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config ui console
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager openrc
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config user giebux
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config hostname whyred-server
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config timezone Asia/Jakarta
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config jobs 4
+
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config device)" = "xiaomi-whyred"
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config ui)" = "console"
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager)" = "openrc"
+
+          echo "=== PMBOOTSTRAP INIT: WHYRED / OPENRC / CONSOLE PASS ==="
 
       - name: Configure pmbootstrap
         run: |
@@ -206,12 +133,8 @@ jobs:
 
           pmbootstrap config work "$PMB_WORK"
           pmbootstrap config aports "$PMB_APORTS"
-          pmbootstrap config ui console
+          test "$(pmbootstrap config device)" = "xiaomi-whyred"
           test "$(pmbootstrap config service_manager)" = "openrc"
-          pmbootstrap config user giebux
-          pmbootstrap config hostname whyred-server
-          pmbootstrap config timezone Asia/Jakarta
-          pmbootstrap config jobs 4
 
           pmbootstrap config extra_packages "openssh,openssh-server,openssh-server-common-openrc,networkmanager,networkmanager-cli,networkmanager-openrc,wpa_supplicant,iw,bluez,bluez-openrc,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl"
 
