@@ -112,6 +112,10 @@ jobs:
           # relying on interactive prompt order or changing prompt text.
           pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" --assume-yes init
 
+          # The channel selected by init must match the checked-out release branch.
+          test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
+          test -d "$PMB_APORTS/device/testing/device-xiaomi-whyred"
+
           pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config device xiaomi-whyred
           pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config ui console
           pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager openrc
