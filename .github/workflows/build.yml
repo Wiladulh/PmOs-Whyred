@@ -46,7 +46,6 @@ jobs:
           openssl version
           losetup --version
           command -v kpartx
-          command -v qemu-aarch64
 
       - name: Install Nura pmbootstrap
         run: |
