@@ -39,8 +39,7 @@ jobs:
             kpartx \
             binfmt-support \
             qemu-user-binfmt \
-            openssh-client \
-            expect
+            openssh-client
 
           git --version
           python3 --version
