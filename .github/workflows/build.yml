@@ -126,7 +126,7 @@ jobs:
 
           # No modem stack is included. Wi-Fi is managed by NetworkManager;
           # USB NCM remains a dedicated recovery interface.
-          pmbootstrap config extra_packages "openssh-server,networkmanager,networkmanager-cli,networkmanager-wifi,wpa_supplicant,bluez,systemd-services,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl,iw"
+          pmbootstrap config extra_packages "openssh-server-pam,openssh-server-pam-systemd,networkmanager,networkmanager-cli,networkmanager-wifi,wpa_supplicant,bluez,systemd-services,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl,iw"
 
           pmbootstrap config ssh_keys False
           echo "Package configuration: PASS"
@@ -178,24 +178,8 @@ jobs:
           path.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
 
-          # Own the sshd unit so the service name does not depend on an
-          # OpenRC/systemd subpackage naming change between Nura branches.
-          sudo install -D -m 0644 /dev/stdin "$ROOTFS/etc/systemd/system/sshd.service" <<'EOF'
-          [Unit]
-          Description=OpenSSH server
-          After=network.target
-
-          [Service]
-          Type=simple
-          ExecStartPre=/usr/bin/ssh-keygen -A
-          ExecStart=/usr/sbin/sshd -D
-          ExecReload=/bin/kill -HUP $MAINPID
-          Restart=on-failure
-          RestartSec=2
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF
+          # The v26.06 systemd service package provides sshd.service.
+          test -s "$ROOTFS/usr/lib/systemd/system/sshd.service"
 
           # Preserve USB NCM as the independent recovery path.
           sudo install -D -m 0644 /dev/stdin \
@@ -304,7 +288,7 @@ jobs:
           test -x "$ROOTFS/usr/bin/bluetoothctl"
           test -x "$ROOTFS/usr/local/sbin/whyred-health"
 
-          test -s "$ROOTFS/etc/systemd/system/sshd.service"
+          test -s "$ROOTFS/usr/lib/systemd/system/sshd.service"
           test -s "$ROOTFS/usr/lib/systemd/system/NetworkManager.service"
 
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
