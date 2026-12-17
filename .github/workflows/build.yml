@@ -38,7 +38,7 @@ jobs:
             coreutils \
             kpartx \
             binfmt-support \
-            qemu-user-static \
+            qemu-user-binfmt \
             openssh-client
 
           git --version
@@ -47,275 +47,312 @@ jobs:
           losetup --version
           command -v kpartx
 
-          echo "=== DEPENDENCY CHECK: PASS ==="
-
-      - name: Install Latest pmbootstrap
+      - name: Install Nura pmbootstrap
         run: |
           git clone --depth=1 \
-            https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git \
+            https://gitlab.nura.eco/nura/pmbootstrap.git \
             "$HOME/pmbootstrap"
 
           mkdir -p "$HOME/.local/bin"
-
-          ln -sf \
-            "$HOME/pmbootstrap/pmbootstrap.py" \
-            "$HOME/.local/bin/pmbootstrap"
-
+          ln -sf "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
           pmbootstrap --version
+          git -C "$HOME/pmbootstrap" rev-parse HEAD
 
-      - name: Clone Official pmaports
+      - name: Clone Nura v26.06 pmaports
         run: |
-          git clone --depth=1 \
-            https://gitlab.postmarketos.org/postMarketOS/pmaports.git \
+          git clone --depth=1 --branch v26.06 \
+            https://gitlab.nura.eco/nura/pmaports.git \
             "$HOME/pmaports"
 
-          echo "=== PMAPORTS ==="
-          git -C "$HOME/pmaports" branch --show-current
+          git -C "$HOME/pmaports" fetch --depth=1 origin \
+            main:refs/remotes/origin/main
+          git -C "$HOME/pmaports" show origin/main:channels.cfg > "$HOME/channels.cfg"
+          test -s "$HOME/channels.cfg"
+          echo "PMB_CHANNELS_CFG=$HOME/channels.cfg" >> "$GITHUB_ENV"
 
-          echo "=== WHYRED DEVICE CHECK ==="
+          test "$(git -C "$HOME/pmaports" branch --show-current)" = "v26.06"
+          git -C "$HOME/pmaports" log -1 --format="%H %cs %s"
 
-          if test -d "$HOME/pmaports/device/testing/device-xiaomi-whyred"; then
-            echo "PASS: device-xiaomi-whyred exists."
-          else
-            echo "ERROR: device-xiaomi-whyred not found."
-            find "$HOME/pmaports/device" \
-              -maxdepth 3 \
-              -type d \
-              -name "*whyred*" \
-              -print
-            exit 1
-          fi
+          DEVICE_DIR="$HOME/pmaports/device/testing/device-xiaomi-whyred"
+          test -d "$DEVICE_DIR"
+          test -s "$DEVICE_DIR/APKBUILD"
+          test -s "$DEVICE_DIR/deviceinfo"
+          echo "Nura Whyred device package: PASS"
 
-      - name: Initialize pmbootstrap
+      - name: Initialize pmbootstrap for systemd headless image
         run: |
           PMB_WORK="$HOME/pmbootstrap-work"
           PMB_APORTS="$HOME/pmaports"
-
           mkdir -p "$PMB_WORK"
 
-          cd "$HOME"
+          # The selected release branch must remain v26.06 rather than the
+          # recommended channel in channels.cfg.
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config is_default_channel False
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config is_default_channel)" = "False"
 
-          yes "" | pmbootstrap \
-            --work "$PMB_WORK" \
-            --aports "$PMB_APORTS" \
-            init
+          # NetworkManager's Nura package is supplied in the systemd repository.
+          # Select systemd consistently instead of mixing NetworkManager with OpenRC.
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager systemd
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager)" = "systemd"
 
-          echo "=== PMBOOTSTRAP INIT: PASS ==="
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" --assume-yes init
 
-      - name: Configure pmbootstrap
+          test "$(git -C "$PMB_APORTS" branch --show-current)" = "v26.06"
+          test -d "$PMB_APORTS/device/testing/device-xiaomi-whyred"
+
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config device xiaomi-whyred
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config ui console
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager systemd
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config user giebux
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config hostname whyred-server
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config timezone Asia/Jakarta
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config jobs 4
+
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config device)" = "xiaomi-whyred"
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config ui)" = "console"
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config service_manager)" = "systemd"
+
+          echo "Nura v26.06 / Whyred / console / systemd: PASS"
+
+      - name: Configure package set
         run: |
-          PMB_WORK="$HOME/pmbootstrap-work"
-          PMB_APORTS="$HOME/pmaports"
+          pmbootstrap config work "$HOME/pmbootstrap-work"
+          pmbootstrap config aports "$HOME/pmaports"
 
-          pmbootstrap config work "$PMB_WORK"
-          pmbootstrap config aports "$PMB_APORTS"
-          pmbootstrap config device xiaomi-whyred
-          pmbootstrap config ui console
-          pmbootstrap config user giebux
-          pmbootstrap config hostname whyred-server
-          pmbootstrap config timezone Asia/Jakarta
-          pmbootstrap config jobs 4
+          test "$(pmbootstrap config device)" = "xiaomi-whyred"
+          test "$(pmbootstrap config service_manager)" = "systemd"
 
-          pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,iw,util-linux,usbutils,curl"
+          # No modem stack is included. Wi-Fi is managed by NetworkManager;
+          # USB NCM remains a dedicated recovery interface.
+          pmbootstrap config extra_packages "openssh-server-pam,openssh-server-pam-systemd,networkmanager,networkmanager-systemd,networkmanager-cli,networkmanager-wifi,wpa_supplicant,bluez,systemd-services,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl,iw"
 
           pmbootstrap config ssh_keys False
+          echo "Package configuration: PASS"
 
-          echo "=== CONFIGURATION: PASS ==="
-
-      - name: Build Rootfs
+      - name: Build initial rootfs
+        env:
+          WHYRED_INITIAL_PASSWORD: ${{ secrets.WHYRED_INITIAL_PASSWORD }}
         run: |
-          pmbootstrap install \
-            --password=1234 \
-            --no-image
+          test -n "$WHYRED_INITIAL_PASSWORD"
+          pmbootstrap install --password="$WHYRED_INITIAL_PASSWORD" --no-image
 
-      - name: Configure Wi-Fi
+      - name: Configure SSH and NetworkManager
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          WIFI_DIR="$ROOTFS/etc/NetworkManager/system-connections"
-          WIFI_FILE="$WIFI_DIR/fh_25f618.nmconnection"
-
           test -d "$ROOTFS"
 
-          sudo mkdir -p "$WIFI_DIR"
+          test -x "$ROOTFS/usr/sbin/sshd.pam"
+          test -x "$ROOTFS/usr/sbin/NetworkManager"
+          test -x "$ROOTFS/usr/bin/nmcli"
+          test -d "$ROOTFS/usr/lib/systemd/system"
 
-          sudo python3 -c '
+          SSHD_CONFIG="$ROOTFS/etc/ssh/sshd_config"
+          test -f "$SSHD_CONFIG"
+
+          sudo python3 - "$SSHD_CONFIG" <<'PY'
+          import re
+          import sys
           from pathlib import Path
 
-          p = Path("'"$WIFI_FILE"'")
+          path = Path(sys.argv[1])
+          lines = path.read_text(encoding="utf-8").splitlines()
+          settings = {
+              "PermitRootLogin": "no",
+              "PasswordAuthentication": "yes",
+              "PubkeyAuthentication": "yes",
+              "UsePAM": "yes",
+          }
 
-          p.write_text("""[connection]
-          id=fh_25f618
-          type=wifi
-          autoconnect=true
-          autoconnect-priority=100
+          for key, value in settings.items():
+              pattern = re.compile(rf"^\s*#?\s*{re.escape(key)}\s+")
+              matches = [i for i, line in enumerate(lines) if pattern.match(line)]
+              if matches:
+                  first = matches[0]
+                  lines[first] = f"{key} {value}"
+                  for index in reversed(matches[1:]):
+                      del lines[index]
+              else:
+                  lines.append(f"{key} {value}")
 
-          [wifi]
-          mode=infrastructure
-          ssid=fh_25f618
+          path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
 
-          [wifi-security]
-          key-mgmt=wpa-psk
-          psk=11223344
+          # Use Nura's packaged systemd unit and its host-key dependency.
+          test -s "$ROOTFS/usr/lib/systemd/system/sshd.service"
+          test -s "$ROOTFS/usr/lib/systemd/system/sshdgenkeys.service"
+          grep -Fq 'ExecStart=/usr/sbin/sshd.pam -D' "$ROOTFS/usr/lib/systemd/system/sshd.service"
 
-          [ipv4]
-          method=auto
+          # Preserve USB NCM as the independent recovery path.
+          sudo install -D -m 0644 /dev/stdin \
+            "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb-unmanaged.conf" <<'EOF'
+          [keyfile]
+          unmanaged-devices=interface-name:usb0
+          EOF
 
-          [ipv6]
-          method=auto
-          """)
+          sudo systemctl --root="$ROOTFS" enable NetworkManager.service
+          sudo systemctl --root="$ROOTFS" enable sshd.service
 
-          p.chmod(0o600)
-          '
+          test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+          test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
 
-          if sudo test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not created."
-            exit 1
-          fi
+          echo "SSH and NetworkManager systemd enablement: PASS"
 
-      - name: Configure USB Networking
+      - name: Install hardware health utility
+        run: |
+          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
+          TARGET="$ROOTFS/usr/local/sbin/whyred-health"
+
+          sudo mkdir -p "$(dirname "$TARGET")"
+          sudo tee "$TARGET" >/dev/null <<'HEALTH_EOF'
+          #!/bin/sh
+          set -eu
+
+          printf '%s\n' "=== Whyred hardware health ==="
+
+          found=0
+          for zone in /sys/class/thermal/thermal_zone*; do
+            [ -r "$zone/temp" ] || continue
+            temp=$(cat "$zone/temp")
+            name=$(cat "$zone/type" 2>/dev/null || basename "$zone")
+            case "$temp" in
+              ''|*[!0-9-]*) continue ;;
+            esac
+            awk -v n="$name" -v t="$temp" 'BEGIN {
+              if (t > 1000 || t < -1000) printf "Temperature %-20s %.1f C\n", n, t/1000;
+              else printf "Temperature %-20s %.1f C\n", n, t;
+            }'
+            found=1
+          done
+          [ "$found" -eq 1 ] || printf '%s\n' "Temperature: no readable thermal zones"
+
+          for supply in /sys/class/power_supply/*; do
+            [ -d "$supply" ] || continue
+            name=$(basename "$supply")
+            printf '%s\n' "--- Power supply: $name ---"
+            for key in type status capacity voltage_now current_now charge_now charge_full; do
+              file="$supply/$key"
+              if [ -r "$file" ]; then
+                value=$(cat "$file")
+                case "$key" in
+                  voltage_now) awk -v v="$value" 'BEGIN {printf "voltage: %.3f V\n", v/1000000}' ;;
+                  current_now) awk -v v="$value" 'BEGIN {printf "current: %.3f A\n", v/1000000}' ;;
+                  *) printf '%s: %s\n' "$key" "$value" ;;
+                esac
+              fi
+            done
+          done
+          HEALTH_EOF
+
+          sudo chmod 0755 "$TARGET"
+          test -x "$TARGET"
+
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin"
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+
+          echo "Health utility and WCN3990 Wi-Fi firmware files: PASS"
+
+      - name: Verify Nura USB networking metadata
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          test -s "$DEVICEINFO"
 
-          echo "=== USB NETWORKING ==="
-
-          test -d "$ROOTFS"
-
-          if test -f "$DEVICEINFO"; then
-            echo "deviceinfo: PASS"
-          else
-            echo "ERROR: deviceinfo not found:"
-            echo "$DEVICEINFO"
-            exit 1
+          # Nura documents ncm.usb0 as the default. Do not add undocumented
+          # deviceinfo_usb_server_ip/client_ip keys.
+          if grep -q '^deviceinfo_usb_network_function=' "$DEVICEINFO"; then
+            grep -q '^deviceinfo_usb_network_function="ncm.usb0"$' "$DEVICEINFO"
           fi
 
-          sudo sed -i '/^deviceinfo_usb_network_function=/d' "$DEVICEINFO"
-          sudo sed -i '/^deviceinfo_usb_server_ip=/d' "$DEVICEINFO"
-          sudo sed -i '/^deviceinfo_usb_client_ip=/d' "$DEVICEINFO"
+          echo "USB NCM function default: PASS"
 
-          sudo sh -c "printf '%s\n' \
-            'deviceinfo_usb_network_function=\"ncm.usb0\"' \
-            'deviceinfo_usb_server_ip=\"172.16.42.1\"' \
-            'deviceinfo_usb_client_ip=\"172.16.42.2\"' \
-            >> '$DEVICEINFO'"
-
-          echo "=== USB NETWORK CONFIG ==="
-          sudo tail -n 6 "$DEVICEINFO"
-
-          echo "USB NCM: PASS"
-          echo "USB IPv4 server: 172.16.42.1"
-          echo "USB IPv4 client: 172.16.42.2"
-          echo "IPv6: link-local autoconfiguration preserved"
-
-      - name: Build Final Image
+      - name: Build final image
+        env:
+          WHYRED_INITIAL_PASSWORD: ${{ secrets.WHYRED_INITIAL_PASSWORD }}
         run: |
-          pmbootstrap install \
-            --password=1234
+          test -n "$WHYRED_INITIAL_PASSWORD"
+          pmbootstrap install --password="$WHYRED_INITIAL_PASSWORD"
 
-      - name: Verify Build
+      - name: Verify final rootfs and image
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           BOOTIMG="$ROOTFS/boot/boot.img"
-          WIFI_FILE="$ROOTFS/etc/NetworkManager/system-connections/fh_25f618.nmconnection"
-          DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
-
-          echo "=== VERIFY ROOTFS ==="
+          APK_DB="$ROOTFS/lib/apk/db/installed"
 
           test -d "$ROOTFS"
-          echo "Rootfs: PASS"
+          test -s "$APK_DB"
 
-          echo
-          echo "=== VERIFY SSH ==="
+          # These checks run after the final pmbootstrap install to catch
+          # any customizations lost during the image-generation pass.
+          test -x "$ROOTFS/usr/sbin/sshd.pam"
+          test -x "$ROOTFS/usr/sbin/NetworkManager"
+          test -x "$ROOTFS/usr/bin/nmcli"
+          test -x "$ROOTFS/usr/bin/bluetoothctl"
+          test -x "$ROOTFS/usr/local/sbin/whyred-health"
 
-          if test -x "$ROOTFS/usr/sbin/sshd"; then
-            echo "sshd binary: PASS"
-          elif test -x "$ROOTFS/usr/bin/ssh"; then
-            echo "ssh client: PASS"
-          else
-            echo "ERROR: OpenSSH binaries not found."
-            exit 1
+          test -s "$ROOTFS/usr/lib/systemd/system/sshd.service"
+          test -s "$ROOTFS/usr/lib/systemd/system/NetworkManager.service"
+
+          test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
+          test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+          grep -Eq '^UsePAM yes$' "$ROOTFS/etc/ssh/sshd_config"
+          grep -Eq '^PasswordAuthentication yes$' "$ROOTFS/etc/ssh/sshd_config"
+          grep -Eq '^PermitRootLogin no$' "$ROOTFS/etc/ssh/sshd_config"
+          grep -Fq 'ExecStart=/usr/sbin/sshd.pam -D' "$ROOTFS/usr/lib/systemd/system/sshd.service"
+          test -s "$ROOTFS/usr/lib/systemd/system/sshdgenkeys.service"
+          test -s "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb-unmanaged.conf"
+          grep -Fq 'unmanaged-devices=interface-name:usb0' "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb-unmanaged.conf"
+
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin"
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+
+          test -x "$ROOTFS/usr/bin/mount" || test -x "$ROOTFS/bin/mount"
+          test -x "$ROOTFS/usr/sbin/fsck.fat" || test -x "$ROOTFS/sbin/fsck.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.fat" || test -x "$ROOTFS/sbin/mkfs.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.exfat" || test -x "$ROOTFS/sbin/mkfs.exfat"
+
+          test -f "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          if grep -q '^deviceinfo_usb_network_function=' "$ROOTFS/usr/share/deviceinfo/deviceinfo"; then
+            grep -q '^deviceinfo_usb_network_function="ncm.usb0"$' "$ROOTFS/usr/share/deviceinfo/deviceinfo"
           fi
 
-          echo
-          echo "=== VERIFY WIFI ==="
+          test -s "$BOOTIMG"
+          ls -lh "$BOOTIMG"
 
-          if test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not found."
-            exit 1
-          fi
+          echo "Final rootfs, systemd, SSH, nmcli, Wi-Fi firmware, storage tools and boot image: PASS"
 
-          echo
-          echo "=== VERIFY USB NETWORK ==="
-
-          if test -f "$DEVICEINFO"; then
-            echo "deviceinfo: PASS"
-          else
-            echo "ERROR: deviceinfo not found."
-            exit 1
-          fi
-
-          grep -q '^deviceinfo_usb_network_function="ncm.usb0"' "$DEVICEINFO"
-          echo "USB NCM configuration: PASS"
-
-          grep -q '^deviceinfo_usb_server_ip="172.16.42.1"' "$DEVICEINFO"
-          echo "USB server IPv4: PASS"
-
-          grep -q '^deviceinfo_usb_client_ip="172.16.42.2"' "$DEVICEINFO"
-          echo "USB client IPv4: PASS"
-
-          echo
-          echo "=== VERIFY BOOT IMAGE ==="
-
-          if test -f "$BOOTIMG"; then
-            ls -lh "$BOOTIMG"
-            echo "boot.img: PASS"
-          else
-            echo "ERROR: boot.img not found."
-            exit 1
-          fi
-
-          echo
-          echo "=== VERIFY HOSTNAME ==="
-
-          if test -f "$ROOTFS/etc/hostname"; then
-            cat "$ROOTFS/etc/hostname"
-          else
-            echo "WARNING: hostname file not found."
-          fi
-
-          echo
-          echo "=== BUILD VERIFICATION: PASS ==="
-
-      - name: Export postmarketOS Images
+      - name: Export postmarketOS images
         run: |
-          rm -rf output
+          rm -rf output "$HOME/work-export"
           mkdir -p output
 
           pmbootstrap export "$HOME/work-export"
-
+          test -d "$HOME/work-export"
           cp -a "$HOME/work-export/." output/
 
-          echo "=== OUTPUT ==="
-          ls -lah output/
+          test -n "$(find output -type f -size +0c -print -quit)"
+          (
+            cd output
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
 
-      - name: Upload Build Artifacts
+          echo "=== EXPORTED FILES ==="
+          find output -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
+          test -s output/SHA256SUMS
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pmos-whyred-headless-server
+          name: pmos-whyred-nura-v26.06-headless
           path: output/
           if-no-files-found: error
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: postmarketOS Whyred Headless Server v0.1.${{ github.run_number }}
+          tag_name: nura-v26.06-whyred-${{ github.run_number }}
+          name: Nura v26.06 Whyred Headless ${{ github.run_number }}
           generate_release_notes: true
           files: |
             output/*
