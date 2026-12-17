@@ -189,7 +189,9 @@ jobs:
           EOF
 
           sudo systemctl --root="$ROOTFS" enable NetworkManager.service
+          test -s "$ROOTFS/usr/lib/systemd/system/sshdgenkeys.service"
           sudo systemctl --root="$ROOTFS" enable sshd.service
+          sudo systemctl --root="$ROOTFS" enable sshdgenkeys.service
 
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
