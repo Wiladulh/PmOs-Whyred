@@ -106,9 +106,14 @@ jobs:
 
           mkdir -p "$PMB_WORK"
 
+          # Keep init on the release branch already checked out in pmaports.
+          # Without this, is_default_channel=True selects channels.cfg's
+          # recommended channel instead of the checked-out v26.06 branch.
+          pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config is_default_channel False
+          test "$(pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" config is_default_channel)" = "False"
+
           # Nura documents --assume-yes as the supported non-interactive init
-          # path. Configure the target explicitly after init rather than
-          # relying on interactive prompt order or changing prompt text.
+          # path. The channel default is now explicitly bound to pmaports.cfg.
           pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" --assume-yes init
 
           # The channel selected by init must match the checked-out release branch.
@@ -244,7 +249,7 @@ jobs:
 
           test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin"
           test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
-          echo "WCN3990 Bluetooth/Wi-Fi firmware: PASS"
+          echo "WCN3990 Wi-Fi firmware files: PASS"
 
       - name: Verify Nura USB Networking Defaults
         run: |
