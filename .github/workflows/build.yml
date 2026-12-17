@@ -111,7 +111,7 @@ jobs:
           expect <<'EXPECT_EOF'
           set timeout 900
           log_user 1
-          spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
+          spawn -noecho sh -c "exec pmbootstrap --work \"$env(PMB_WORK)\" --aports \"$env(PMB_APORTS)\" init 2>&1"
           expect {
             -re {(?i)work path} {
               send -- "$env(PMB_WORK)\r"
