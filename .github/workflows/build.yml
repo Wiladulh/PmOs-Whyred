@@ -295,6 +295,168 @@ jobs:
 
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+          grep -Eq '^UsePAM yes
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+
+          test -x "$ROOTFS/usr/bin/mount" || test -x "$ROOTFS/bin/mount"
+          test -x "$ROOTFS/usr/sbin/fsck.fat" || test -x "$ROOTFS/sbin/fsck.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.fat" || test -x "$ROOTFS/sbin/mkfs.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.exfat" || test -x "$ROOTFS/sbin/mkfs.exfat"
+
+          test -f "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          if grep -q '^deviceinfo_usb_network_function=' "$ROOTFS/usr/share/deviceinfo/deviceinfo"; then
+            grep -q '^deviceinfo_usb_network_function="ncm.usb0"$' "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          fi
+
+          test -s "$BOOTIMG"
+          ls -lh "$BOOTIMG"
+
+          echo "Final rootfs, systemd, SSH, nmcli, Wi-Fi firmware, storage tools and boot image: PASS"
+
+      - name: Export postmarketOS images
+        run: |
+          rm -rf output "$HOME/work-export"
+          mkdir -p output
+
+          pmbootstrap export "$HOME/work-export"
+          test -d "$HOME/work-export"
+          cp -a "$HOME/work-export/." output/
+
+          test -n "$(find output -type f -size +0c -print -quit)"
+          (
+            cd output
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+
+          echo "=== EXPORTED FILES ==="
+          find output -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
+          test -s output/SHA256SUMS
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-whyred-nura-v26.06-headless
+          path: output/
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nura-v26.06-whyred-${{ github.run_number }}
+          name: Nura v26.06 Whyred Headless ${{ github.run_number }}
+          generate_release_notes: true
+          files: |
+            output/*
+ "$ROOTFS/etc/ssh/sshd_config"
+          grep -Eq '^PasswordAuthentication yes
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+
+          test -x "$ROOTFS/usr/bin/mount" || test -x "$ROOTFS/bin/mount"
+          test -x "$ROOTFS/usr/sbin/fsck.fat" || test -x "$ROOTFS/sbin/fsck.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.fat" || test -x "$ROOTFS/sbin/mkfs.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.exfat" || test -x "$ROOTFS/sbin/mkfs.exfat"
+
+          test -f "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          if grep -q '^deviceinfo_usb_network_function=' "$ROOTFS/usr/share/deviceinfo/deviceinfo"; then
+            grep -q '^deviceinfo_usb_network_function="ncm.usb0"$' "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          fi
+
+          test -s "$BOOTIMG"
+          ls -lh "$BOOTIMG"
+
+          echo "Final rootfs, systemd, SSH, nmcli, Wi-Fi firmware, storage tools and boot image: PASS"
+
+      - name: Export postmarketOS images
+        run: |
+          rm -rf output "$HOME/work-export"
+          mkdir -p output
+
+          pmbootstrap export "$HOME/work-export"
+          test -d "$HOME/work-export"
+          cp -a "$HOME/work-export/." output/
+
+          test -n "$(find output -type f -size +0c -print -quit)"
+          (
+            cd output
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+
+          echo "=== EXPORTED FILES ==="
+          find output -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
+          test -s output/SHA256SUMS
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-whyred-nura-v26.06-headless
+          path: output/
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nura-v26.06-whyred-${{ github.run_number }}
+          name: Nura v26.06 Whyred Headless ${{ github.run_number }}
+          generate_release_notes: true
+          files: |
+            output/*
+ "$ROOTFS/etc/ssh/sshd_config"
+          grep -Eq '^PermitRootLogin no
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+
+          test -x "$ROOTFS/usr/bin/mount" || test -x "$ROOTFS/bin/mount"
+          test -x "$ROOTFS/usr/sbin/fsck.fat" || test -x "$ROOTFS/sbin/fsck.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.fat" || test -x "$ROOTFS/sbin/mkfs.fat"
+          test -x "$ROOTFS/usr/sbin/mkfs.exfat" || test -x "$ROOTFS/sbin/mkfs.exfat"
+
+          test -f "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          if grep -q '^deviceinfo_usb_network_function=' "$ROOTFS/usr/share/deviceinfo/deviceinfo"; then
+            grep -q '^deviceinfo_usb_network_function="ncm.usb0"$' "$ROOTFS/usr/share/deviceinfo/deviceinfo"
+          fi
+
+          test -s "$BOOTIMG"
+          ls -lh "$BOOTIMG"
+
+          echo "Final rootfs, systemd, SSH, nmcli, Wi-Fi firmware, storage tools and boot image: PASS"
+
+      - name: Export postmarketOS images
+        run: |
+          rm -rf output "$HOME/work-export"
+          mkdir -p output
+
+          pmbootstrap export "$HOME/work-export"
+          test -d "$HOME/work-export"
+          cp -a "$HOME/work-export/." output/
+
+          test -n "$(find output -type f -size +0c -print -quit)"
+          (
+            cd output
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+
+          echo "=== EXPORTED FILES ==="
+          find output -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
+          test -s output/SHA256SUMS
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-whyred-nura-v26.06-headless
+          path: output/
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nura-v26.06-whyred-${{ github.run_number }}
+          name: Nura v26.06 Whyred Headless ${{ github.run_number }}
+          generate_release_notes: true
+          files: |
+            output/*
+ "$ROOTFS/etc/ssh/sshd_config"
+          grep -Fq 'ExecStart=/usr/sbin/sshd.pam -D' "$ROOTFS/usr/lib/systemd/system/sshd.service"
+          test -s "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb-unmanaged.conf"
+          grep -Fq 'unmanaged-devices=interface-name:usb0' "$ROOTFS/etc/NetworkManager/conf.d/10-whyred-usb-unmanaged.conf"
 
           test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin"
           test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
