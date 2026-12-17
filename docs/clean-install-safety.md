@@ -53,7 +53,8 @@ The install procedure must retain a recovery route through fastboot. The first b
 ## First-boot acceptance checks
 
 - The phone boots Nura v26.06 to the console.
-- USB NCM is enumerated and the host can reach the device's documented USB address.
+- USB NCM is enumerated. The standard postmarketOS USB-network defaults are device `172.16.42.1` and host `172.16.42.2`; confirm these addresses on the actual Nura boot because device-specific overrides can change them.
+- If host DHCP does not configure the link, assign `172.16.42.2/16` to the host-side USB network interface, then test the device at `172.16.42.1`.
 - SSH starts automatically and accepts the configured non-root account.
 - Wi-Fi can be scanned, configured, connected, and repaired through `nmcli`.
 - Temperature and power-supply values are readable through sysfs and the `whyred-health` utility.
