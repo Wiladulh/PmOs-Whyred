@@ -143,7 +143,7 @@ jobs:
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           test -d "$ROOTFS"
 
-          test -x "$ROOTFS/usr/sbin/sshd"
+          test -x "$ROOTFS/usr/sbin/sshd.pam"
           test -x "$ROOTFS/usr/sbin/NetworkManager"
           test -x "$ROOTFS/usr/bin/nmcli"
           test -d "$ROOTFS/usr/lib/systemd/system"
@@ -180,6 +180,7 @@ jobs:
 
           # The v26.06 systemd service package provides sshd.service.
           test -s "$ROOTFS/usr/lib/systemd/system/sshd.service"
+          grep -Fq 'ExecStart=/usr/sbin/sshd.pam -D' "$ROOTFS/usr/lib/systemd/system/sshd.service"
 
           # Preserve USB NCM as the independent recovery path.
           sudo install -D -m 0644 /dev/stdin \
@@ -191,7 +192,6 @@ jobs:
           sudo systemctl --root="$ROOTFS" enable NetworkManager.service
           test -s "$ROOTFS/usr/lib/systemd/system/sshdgenkeys.service"
           sudo systemctl --root="$ROOTFS" enable sshd.service
-          sudo systemctl --root="$ROOTFS" enable sshdgenkeys.service
 
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
           test -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
@@ -284,7 +284,7 @@ jobs:
 
           # These checks run after the final pmbootstrap install to catch
           # any customizations lost during the image-generation pass.
-          test -x "$ROOTFS/usr/sbin/sshd"
+          test -x "$ROOTFS/usr/sbin/sshd.pam"
           test -x "$ROOTFS/usr/sbin/NetworkManager"
           test -x "$ROOTFS/usr/bin/nmcli"
           test -x "$ROOTFS/usr/bin/bluetoothctl"
