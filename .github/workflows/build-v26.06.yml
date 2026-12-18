@@ -1,0 +1,226 @@
+name: Build postmarketOS v26.06 Whyred Headless
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # pmaports branch rilis v26.06 (sumber: pengumuman rilis nura.eco)
+  PMAPORTS_BRANCH: v26.06
+  # Belum diverifikasi kompatibilitasnya dengan v26.06. Ganti ke tag/commit yang sudah dicek bila perlu.
+  PMBOOTSTRAP_REF: master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/lib/android
+          sudo apt-get clean
+          df -h
+
+      - name: Check Required Secret
+        env:
+          PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD }}
+        run: |
+          if [ -z "$PMOS_PASSWORD" ]; then
+            echo "ERROR: secret PMOS_PASSWORD belum diset di Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "PMOS_PASSWORD: set (nilai tidak ditampilkan)"
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git \
+            python3 \
+            openssl \
+            util-linux \
+            coreutils \
+            kpartx \
+            binfmt-support \
+            qemu-user-static \
+            openssh-client
+
+          git --version
+          python3 --version
+          openssl version
+          losetup --version
+          command -v kpartx
+
+          echo "=== DEPENDENCY CHECK: PASS ==="
+
+      - name: Install pmbootstrap
+        run: |
+          git clone --depth=1 --branch "$PMBOOTSTRAP_REF" \
+            https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git \
+            "$HOME/pmbootstrap"
+
+          mkdir -p "$HOME/.local/bin"
+
+          ln -sf \
+            "$HOME/pmbootstrap/pmbootstrap.py" \
+            "$HOME/.local/bin/pmbootstrap"
+
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          pmbootstrap --version
+
+      - name: Clone pmaports (v26.06)
+        run: |
+          git clone --depth=1 --branch "$PMAPORTS_BRANCH" \
+            https://gitlab.postmarketos.org/postMarketOS/pmaports.git \
+            "$HOME/pmaports"
+
+          echo "=== PMAPORTS BRANCH ==="
+          git -C "$HOME/pmaports" branch --show-current
+
+          echo "=== WHYRED DEVICE CHECK ==="
+          found=""
+          for d in device/main device/testing; do
+            if test -d "$HOME/pmaports/$d/device-xiaomi-whyred"; then
+              found="$d/device-xiaomi-whyred"
+            fi
+          done
+
+          if test -z "$found"; then
+            echo "ERROR: device-xiaomi-whyred tidak ditemukan di branch $PMAPORTS_BRANCH."
+            exit 1
+          fi
+
+          echo "PASS: $found"
+          grep -E '^pkgver=|^pkgrel=' "$HOME/pmaports/$found/APKBUILD"
+
+      - name: Initialize pmbootstrap
+        run: |
+          PMB_WORK="$HOME/pmbootstrap-work"
+          PMB_APORTS="$HOME/pmaports"
+
+          mkdir -p "$PMB_WORK"
+
+          cd "$HOME"
+
+          yes "" | pmbootstrap \
+            --work "$PMB_WORK" \
+            --aports "$PMB_APORTS" \
+            init
+
+          echo "=== PMBOOTSTRAP INIT: PASS ==="
+
+      - name: Configure pmbootstrap
+        run: |
+          PMB_WORK="$HOME/pmbootstrap-work"
+          PMB_APORTS="$HOME/pmaports"
+
+          pmbootstrap config work "$PMB_WORK"
+          pmbootstrap config aports "$PMB_APORTS"
+          pmbootstrap config device xiaomi-whyred
+          pmbootstrap config ui console
+          pmbootstrap config user giebux
+          pmbootstrap config hostname whyred-server
+          pmbootstrap config timezone Asia/Jakarta
+          pmbootstrap config jobs 4
+
+          # Wi-Fi tidak dikonfigurasi di build; diatur manual lewat SSH over USB setelah flash.
+          pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,iw,util-linux,usbutils,curl"
+
+          pmbootstrap config ssh_keys False
+
+          echo "=== CONFIGURATION: PASS ==="
+
+      - name: Build Image
+        env:
+          PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD }}
+        run: |
+          pmbootstrap install --password="$PMOS_PASSWORD"
+
+      - name: Verify USB Networking (from upstream deviceinfo)
+        run: |
+          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
+          DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
+
+          echo "=== VERIFY ROOTFS ==="
+          test -d "$ROOTFS"
+
+          echo "=== USB NETWORK KEYS ==="
+          if ! test -f "$DEVICEINFO"; then
+            echo "ERROR: deviceinfo tidak ditemukan: $DEVICEINFO"
+            exit 1
+          fi
+
+          # Nilai diambil apa adanya dari upstream. Build gagal bila tidak ada, supaya tidak
+          # menghasilkan image tanpa jalur USB networking.
+          if ! grep -q '^deviceinfo_usb_network_function=' "$DEVICEINFO"; then
+            echo "ERROR: deviceinfo_usb_network_function tidak ada di deviceinfo."
+            exit 1
+          fi
+          grep '^deviceinfo_usb_' "$DEVICEINFO" || true
+
+          echo "USB NETWORK CONFIG: PASS"
+
+      - name: Verify SSH and Wi-Fi Packages
+        run: |
+          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
+
+          if test -x "$ROOTFS/usr/sbin/sshd"; then
+            echo "sshd binary: PASS"
+          elif test -x "$ROOTFS/usr/bin/ssh"; then
+            echo "ssh client: PASS"
+          else
+            echo "ERROR: OpenSSH binaries not found."
+            exit 1
+          fi
+
+          if test -x "$ROOTFS/usr/bin/nmcli"; then
+            echo "nmcli: PASS (Wi-Fi diatur manual setelah flash)"
+          else
+            echo "WARNING: nmcli tidak ditemukan."
+          fi
+
+      - name: Export postmarketOS Images
+        run: |
+          rm -rf output
+          mkdir -p output
+
+          pmbootstrap export "$HOME/work-export"
+
+          cp -a "$HOME/work-export/." output/
+
+          echo "=== OUTPUT ==="
+          ls -lah output/
+
+          if test -z "$(ls -A output)"; then
+            echo "ERROR: output kosong."
+            exit 1
+          fi
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-v26.06-whyred-headless
+          path: output/
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pmos-v26.06-whyred.${{ github.run_number }}
+          name: postmarketOS v26.06 Whyred Headless (run ${{ github.run_number }})
+          generate_release_notes: true
+          files: |
+            output/*
