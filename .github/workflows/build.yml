@@ -1,4 +1,4 @@
-name: Build postmarketOS Whyred Headless Server
+name: Build Nura v26.12 Whyred Headless
 
 on:
   workflow_dispatch:
@@ -11,311 +11,147 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
 
       - name: Free Disk Space
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
           sudo apt-get clean
           df -h
 
-      - name: Install Build Dependencies
+      - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            git \
-            python3 \
-            openssl \
-            util-linux \
-            coreutils \
-            kpartx \
-            binfmt-support \
-            qemu-user-static \
-            openssh-client
+          sudo apt-get install -y git python3 openssl util-linux coreutils \
+            kpartx binfmt-support qemu-user-binfmt openssh-client expect
 
-          git --version
-          python3 --version
-          openssl version
-          losetup --version
-          command -v kpartx
-
-          echo "=== DEPENDENCY CHECK: PASS ==="
-
-      - name: Install Latest pmbootstrap
+      - name: Install pmbootstrap
         run: |
-          git clone --depth=1 \
-            https://gitlab.postmarketos.org/postMarketOS/pmbootstrap.git \
-            "$HOME/pmbootstrap"
-
+          git clone --depth=1 https://gitlab.nura.eco/nura/pmbootstrap.git "$HOME/pmbootstrap"
           mkdir -p "$HOME/.local/bin"
-
-          ln -sf \
-            "$HOME/pmbootstrap/pmbootstrap.py" \
-            "$HOME/.local/bin/pmbootstrap"
-
+          ln -sf "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
           pmbootstrap --version
 
-      - name: Clone Official pmaports
+      - name: Clone pmaports (v26.12)
         run: |
-          git clone --depth=1 \
-            https://gitlab.postmarketos.org/postMarketOS/pmaports.git \
-            "$HOME/pmaports"
+          git clone --depth=1 --branch v26.12 \
+            https://gitlab.nura.eco/nura/pmaports.git "$HOME/pmaports"
 
-          echo "=== PMAPORTS ==="
-          git -C "$HOME/pmaports" branch --show-current
+          # channels.cfg hanya ada di main; ambil dari sana
+          git -C "$HOME/pmaports" fetch --depth=1 origin main:refs/remotes/origin/main
+          git -C "$HOME/pmaports" show origin/main:channels.cfg > "$HOME/channels.cfg"
+          test -s "$HOME/channels.cfg"
+          echo "PMB_CHANNELS_CFG=$HOME/channels.cfg" >> "$GITHUB_ENV"
 
-          echo "=== WHYRED DEVICE CHECK ==="
+          # Verifikasi perangkat whyred ada di v26.12
+          test -d "$HOME/pmaports/device/testing/device-xiaomi-whyred"
+          echo "whyred device package: PASS"
 
-          if test -d "$HOME/pmaports/device/testing/device-xiaomi-whyred"; then
-            echo "PASS: device-xiaomi-whyred exists."
-          else
-            echo "ERROR: device-xiaomi-whyred not found."
-            find "$HOME/pmaports/device" \
-              -maxdepth 3 \
-              -type d \
-              -name "*whyred*" \
-              -print
-            exit 1
-          fi
-
-      - name: Initialize pmbootstrap
+      - name: Initialize pmbootstrap (expect)
         run: |
           PMB_WORK="$HOME/pmbootstrap-work"
           PMB_APORTS="$HOME/pmaports"
-
           mkdir -p "$PMB_WORK"
+          export PMB_WORK PMB_APORTS
 
-          cd "$HOME"
+          expect <<'EXPECT_EOF'
+          set timeout 3600
+          log_user 1
+          spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
+          expect {
+            -re {(?i).*channel.*[:?] *$} { send -- "v26.12\r"; exp_continue }
+            -re {Vendor \[[^]]+\]: *$} { send -- "xiaomi\r"; exp_continue }
+            -re {Device codename \[[^]]+\]: *$} { send -- "whyred\r"; exp_continue }
+            -re {Kernel \[[^]]+\]: *$} { send -- "stable\r"; exp_continue }
+            -re {Username \[[^]]+\]: *$} { send -- "giebux\r"; exp_continue }
+            -re {Provider \[[^]]+\]: *$} { send -- "default\r"; exp_continue }
+            -re {User interface \[[^]]+\]: *$} { send -- "console\r"; exp_continue }
+            -re {Which service manager.*\[[^]]+\]: *$} { send -- "openrc\r"; exp_continue }
+            -re {Change them\? \(y/n\) \[[yn]\]: *$} { send -- "n\r"; exp_continue }
+            -re {Extra packages \[[^]]+\]: *$} { send -- "none\r"; exp_continue }
+            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]: *$} { send -- "y\r"; exp_continue }
+            -re {Locale \[[^]]+\]: *$} { send -- "en_US\r"; exp_continue }
+            -re {Device hostname.*\[[^]]+\]: *$} { send -- "whyred-server\r"; exp_continue }
+            -re {Build outdated packages.*\[[yn]\]: *$} { send -- "y\r"; exp_continue }
+            -re {Zap existing chroots.*\[[yn]\]: *$} { send -- "y\r"; exp_continue }
+            -re {[^\r\n]*\[[^]]+\]: *$} { puts stderr "Unrecognized prompt: $expect_out(0,string)"; exit 2 }
+            timeout { puts stderr "Timeout"; exit 124 }
+            eof
+          }
+          catch wait result
+          set status [lindex $result 3]
+          if {$status != 0} { exit $status }
+          EXPECT_EOF
 
-          yes "" | pmbootstrap \
-            --work "$PMB_WORK" \
-            --aports "$PMB_APORTS" \
-            init
-
-          echo "=== PMBOOTSTRAP INIT: PASS ==="
+          test "$(pmbootstrap config device)" = "xiaomi-whyred"
+          test "$(pmbootstrap config ui)" = "console"
 
       - name: Configure pmbootstrap
         run: |
-          PMB_WORK="$HOME/pmbootstrap-work"
-          PMB_APORTS="$HOME/pmaports"
-
-          pmbootstrap config work "$PMB_WORK"
-          pmbootstrap config aports "$PMB_APORTS"
-          pmbootstrap config device xiaomi-whyred
+          pmbootstrap config work "$HOME/pmbootstrap-work"
+          pmbootstrap config aports "$HOME/pmaports"
           pmbootstrap config ui console
+          pmbootstrap config service_manager openrc
           pmbootstrap config user giebux
           pmbootstrap config hostname whyred-server
           pmbootstrap config timezone Asia/Jakarta
           pmbootstrap config jobs 4
 
-          pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,iw,util-linux,usbutils,curl"
+          # Paket untuk fitur Works: USB Networking, WiFi, Bluetooth, storage
+          pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,bluez,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl"
 
-          pmbootstrap config ssh_keys False
-
-          echo "=== CONFIGURATION: PASS ==="
-
-      - name: Build Rootfs
+      - name: Build rootfs (no image)
         run: |
-          pmbootstrap install \
-            --password=1234 \
-            --no-image
+          pmbootstrap install --no-image --password "${{ secrets.WHYRED_INITIAL_PASSWORD }}"
 
-      - name: Configure Wi-Fi
+      - name: Customize rootfs (SSH, NM, Bluetooth)
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          WIFI_DIR="$ROOTFS/etc/NetworkManager/system-connections"
-          WIFI_FILE="$WIFI_DIR/fh_25f618.nmconnection"
+          RUNLEVEL="$ROOTFS/etc/runlevels/default"
 
-          test -d "$ROOTFS"
+          sudo mkdir -p "$RUNLEVEL"
+          sudo ln -sfn ../../init.d/sshd "$RUNLEVEL/sshd"
+          sudo ln -sfn ../../init.d/networkmanager "$RUNLEVEL/networkmanager"
+          sudo ln -sfn ../../init.d/bluetooth "$RUNLEVEL/bluetooth"
 
-          sudo mkdir -p "$WIFI_DIR"
+          # Verifikasi firmware WCN3990 untuk WiFi/Bluetooth
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin"
+          test -s "$ROOTFS/usr/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin"
+          echo "WCN3990 firmware: PASS"
 
-          sudo python3 -c '
-          from pathlib import Path
+      - name: Build final image
+        run: |
+          # Install penuh untuk menghasilkan image dari rootfs yang sudah dikustomisasi.
+          # Jika versi pmbootstrap Anda men-zap rootfs secara default, tambahkan --no-zap.
+          pmbootstrap install --password "${{ secrets.WHYRED_INITIAL_PASSWORD }}"
 
-          p = Path("'"$WIFI_FILE"'")
-
-          p.write_text("""[connection]
-          id=fh_25f618
-          type=wifi
-          autoconnect=true
-          autoconnect-priority=100
-
-          [wifi]
-          mode=infrastructure
-          ssid=fh_25f618
-
-          [wifi-security]
-          key-mgmt=wpa-psk
-          psk=11223344
-
-          [ipv4]
-          method=auto
-
-          [ipv6]
-          method=auto
-          """)
-
-          p.chmod(0o600)
-          '
-
-          if sudo test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not created."
-            exit 1
-          fi
-
-      - name: Configure USB Networking
+      - name: Verify
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
 
-          echo "=== USB NETWORKING ==="
+          test -x "$ROOTFS/usr/sbin/sshd"
+          test -L "$ROOTFS/etc/runlevels/default/sshd"
+          test -L "$ROOTFS/etc/runlevels/default/networkmanager"
+          test -L "$ROOTFS/etc/runlevels/default/bluetooth"
 
-          test -d "$ROOTFS"
+          test -x "$ROOTFS/usr/bin/nmcli"
+          test -x "$ROOTFS/usr/bin/bluetoothctl" || test -x "$ROOTFS/usr/bin/btattach"
+          test -f "$ROOTFS/boot/boot.img"
 
-          if test -f "$DEVICEINFO"; then
-            echo "deviceinfo: PASS"
-          else
-            echo "ERROR: deviceinfo not found:"
-            echo "$DEVICEINFO"
-            exit 1
-          fi
+          echo "VERIFY: PASS"
 
-          sudo sed -i '/^deviceinfo_usb_network_function=/d' "$DEVICEINFO"
-          sudo sed -i '/^deviceinfo_usb_server_ip=/d' "$DEVICEINFO"
-          sudo sed -i '/^deviceinfo_usb_client_ip=/d' "$DEVICEINFO"
-
-          sudo sh -c "printf '%s\n' \
-            'deviceinfo_usb_network_function=\"ncm.usb0\"' \
-            'deviceinfo_usb_server_ip=\"172.16.42.1\"' \
-            'deviceinfo_usb_client_ip=\"172.16.42.2\"' \
-            >> '$DEVICEINFO'"
-
-          echo "=== USB NETWORK CONFIG ==="
-          sudo tail -n 6 "$DEVICEINFO"
-
-          echo "USB NCM: PASS"
-          echo "USB IPv4 server: 172.16.42.1"
-          echo "USB IPv4 client: 172.16.42.2"
-          echo "IPv6: link-local autoconfiguration preserved"
-
-      - name: Build Final Image
+      - name: Export
         run: |
-          pmbootstrap install \
-            --password=1234
-
-      - name: Verify Build
-        run: |
-          ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
-          BOOTIMG="$ROOTFS/boot/boot.img"
-          WIFI_FILE="$ROOTFS/etc/NetworkManager/system-connections/fh_25f618.nmconnection"
-          DEVICEINFO="$ROOTFS/usr/share/deviceinfo/deviceinfo"
-
-          echo "=== VERIFY ROOTFS ==="
-
-          test -d "$ROOTFS"
-          echo "Rootfs: PASS"
-
-          echo
-          echo "=== VERIFY SSH ==="
-
-          if test -x "$ROOTFS/usr/sbin/sshd"; then
-            echo "sshd binary: PASS"
-          elif test -x "$ROOTFS/usr/bin/ssh"; then
-            echo "ssh client: PASS"
-          else
-            echo "ERROR: OpenSSH binaries not found."
-            exit 1
-          fi
-
-          echo
-          echo "=== VERIFY WIFI ==="
-
-          if test -f "$WIFI_FILE"; then
-            echo "Wi-Fi profile: PASS"
-          else
-            echo "ERROR: Wi-Fi profile not found."
-            exit 1
-          fi
-
-          echo
-          echo "=== VERIFY USB NETWORK ==="
-
-          if test -f "$DEVICEINFO"; then
-            echo "deviceinfo: PASS"
-          else
-            echo "ERROR: deviceinfo not found."
-            exit 1
-          fi
-
-          grep -q '^deviceinfo_usb_network_function="ncm.usb0"' "$DEVICEINFO"
-          echo "USB NCM configuration: PASS"
-
-          grep -q '^deviceinfo_usb_server_ip="172.16.42.1"' "$DEVICEINFO"
-          echo "USB server IPv4: PASS"
-
-          grep -q '^deviceinfo_usb_client_ip="172.16.42.2"' "$DEVICEINFO"
-          echo "USB client IPv4: PASS"
-
-          echo
-          echo "=== VERIFY BOOT IMAGE ==="
-
-          if test -f "$BOOTIMG"; then
-            ls -lh "$BOOTIMG"
-            echo "boot.img: PASS"
-          else
-            echo "ERROR: boot.img not found."
-            exit 1
-          fi
-
-          echo
-          echo "=== VERIFY HOSTNAME ==="
-
-          if test -f "$ROOTFS/etc/hostname"; then
-            cat "$ROOTFS/etc/hostname"
-          else
-            echo "WARNING: hostname file not found."
-          fi
-
-          echo
-          echo "=== BUILD VERIFICATION: PASS ==="
-
-      - name: Export postmarketOS Images
-        run: |
-          rm -rf output
           mkdir -p output
-
           pmbootstrap export "$HOME/work-export"
-
           cp -a "$HOME/work-export/." output/
-
-          echo "=== OUTPUT ==="
           ls -lah output/
 
-      - name: Upload Build Artifacts
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pmos-whyred-headless-server
+          name: nura-whyred-headless-v26.12
           path: output/
           if-no-files-found: error
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: postmarketOS Whyred Headless Server v0.1.${{ github.run_number }}
-          generate_release_notes: true
-          files: |
-            output/*
