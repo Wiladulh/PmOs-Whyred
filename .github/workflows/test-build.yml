@@ -24,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git python3 openssl util-linux coreutils \
-            kpartx binfmt-support qemu-user-binfmt openssh-client expect
+            kpartx binfmt-support qemu-user-binfmt openssh-client
 
       - name: Install pmbootstrap
         run: |
@@ -49,49 +49,17 @@ jobs:
           test -d "$HOME/pmaports/device/testing/device-xiaomi-whyred"
           echo "whyred device package: PASS"
 
-      - name: Initialize pmbootstrap (expect)
+      - name: Initialize pmbootstrap (non-interactive)
         run: |
           PMB_WORK="$HOME/pmbootstrap-work"
           PMB_APORTS="$HOME/pmaports"
           mkdir -p "$PMB_WORK"
-          export PMB_WORK PMB_APORTS
 
-          expect <<'EXPECT_EOF'
-          set timeout 3600
-          log_user 1
-          spawn pmbootstrap --work "$env(PMB_WORK)" --aports "$env(PMB_APORTS)" init
-          expect {
-            -re {(?i).*channel.*[:?] *$} { send -- "v26.12\r"; exp_continue }
-            -re {Vendor \[[^]]+\]: *$} { send -- "xiaomi\r"; exp_continue }
-            -re {Device codename \[[^]]+\]: *$} { send -- "whyred\r"; exp_continue }
-            -re {Kernel \[[^]]+\]: *$} { send -- "stable\r"; exp_continue }
-            -re {Username \[[^]]+\]: *$} { send -- "giebux\r"; exp_continue }
-            -re {Provider \[[^]]+\]: *$} { send -- "default\r"; exp_continue }
-            -re {User interface \[[^]]+\]: *$} { send -- "console\r"; exp_continue }
-            -re {Which service manager.*\[[^]]+\]: *$} { send -- "openrc\r"; exp_continue }
-            -re {Change them\? \(y/n\) \[[yn]\]: *$} { send -- "n\r"; exp_continue }
-            -re {Extra packages \[[^]]+\]: *$} { send -- "none\r"; exp_continue }
-            -re {Use this timezone instead of GMT\? \(y/n\) \[[yn]\]: *$} { send -- "y\r"; exp_continue }
-            -re {Locale \[[^]]+\]: *$} { send -- "en_US\r"; exp_continue }
-            -re {Device hostname.*\[[^]]+\]: *$} { send -- "whyred-server\r"; exp_continue }
-            -re {Build outdated packages.*\[[yn]\]: *$} { send -- "y\r"; exp_continue }
-            -re {Zap existing chroots.*\[[yn]\]: *$} { send -- "y\r"; exp_continue }
-            -re {[^\r\n]*\[[^]]+\]: *$} { puts stderr "Unrecognized prompt: $expect_out(0,string)"; exit 2 }
-            timeout { puts stderr "Timeout"; exit 124 }
-            eof
-          }
-          catch wait result
-          set status [lindex $result 3]
-          if {$status != 0} { exit $status }
-          EXPECT_EOF
+          # Init non-interaktif: terima semua default
+          yes "" | pmbootstrap --work "$PMB_WORK" --aports "$PMB_APORTS" init
 
-          test "$(pmbootstrap config device)" = "xiaomi-whyred"
-          test "$(pmbootstrap config ui)" = "console"
-
-      - name: Configure pmbootstrap
-        run: |
-          pmbootstrap config work "$HOME/pmbootstrap-work"
-          pmbootstrap config aports "$HOME/pmaports"
+          # Timpa konfigurasi spesifik secara eksplisit
+          pmbootstrap config device xiaomi-whyred
           pmbootstrap config ui console
           pmbootstrap config service_manager openrc
           pmbootstrap config user giebux
@@ -102,14 +70,25 @@ jobs:
           # Paket untuk fitur Works: USB Networking, WiFi, Bluetooth, storage
           pmbootstrap config extra_packages "openssh,networkmanager,wpa_supplicant,bluez,util-linux,usbutils,dosfstools,e2fsprogs,exfatprogs,curl"
 
+          # Verifikasi konfigurasi
+          test "$(pmbootstrap config device)" = "xiaomi-whyred"
+          test "$(pmbootstrap config ui)" = "console"
+          test "$(pmbootstrap config service_manager)" = "openrc"
+          echo "=== INIT: PASS ==="
+
       - name: Build rootfs (no image)
+        env:
+          WHYRED_INITIAL_PASSWORD: ${{ secrets.WHYRED_INITIAL_PASSWORD }}
         run: |
-          pmbootstrap install --no-image --password "${{ secrets.WHYRED_INITIAL_PASSWORD }}"
+          test -n "$WHYRED_INITIAL_PASSWORD"
+          pmbootstrap install --no-image --password "$WHYRED_INITIAL_PASSWORD"
 
       - name: Customize rootfs (SSH, NM, Bluetooth)
         run: |
           ROOTFS="$HOME/pmbootstrap-work/chroot_rootfs_xiaomi-whyred"
           RUNLEVEL="$ROOTFS/etc/runlevels/default"
+
+          test -d "$ROOTFS"
 
           sudo mkdir -p "$RUNLEVEL"
           sudo ln -sfn ../../init.d/sshd "$RUNLEVEL/sshd"
@@ -122,10 +101,13 @@ jobs:
           echo "WCN3990 firmware: PASS"
 
       - name: Build final image
+        env:
+          WHYRED_INITIAL_PASSWORD: ${{ secrets.WHYRED_INITIAL_PASSWORD }}
         run: |
+          test -n "$WHYRED_INITIAL_PASSWORD"
           # Install penuh untuk menghasilkan image dari rootfs yang sudah dikustomisasi.
           # Jika versi pmbootstrap Anda men-zap rootfs secara default, tambahkan --no-zap.
-          pmbootstrap install --password "${{ secrets.WHYRED_INITIAL_PASSWORD }}"
+          pmbootstrap install --password "$WHYRED_INITIAL_PASSWORD"
 
       - name: Verify
         run: |
@@ -140,7 +122,7 @@ jobs:
           test -x "$ROOTFS/usr/bin/bluetoothctl" || test -x "$ROOTFS/usr/bin/btattach"
           test -f "$ROOTFS/boot/boot.img"
 
-          echo "VERIFY: PASS"
+          echo "=== VERIFY: PASS ==="
 
       - name: Export
         run: |
